@@ -198,9 +198,7 @@ git clone https://github.com/day0ops/terraform-cloud-provisioner
 cd terraform-cloud-provisioner
 \`\`\`
 
-Create \`${envDir}/terraform.tfvars\`. This writes the shell variables from
-**Lab 2 — Environment Variables** into the file, so the same command produces a correct
-file in any environment:
+Create \`${envDir}/terraform.tfvars\`. This writes the shell variables from **Lab 2 — Environment Variables** into the file, so the same command produces a correct file in any environment:
 
 \`\`\`bash
 cat > ${envDir}/terraform.tfvars <<EOF
