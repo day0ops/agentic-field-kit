@@ -4,6 +4,7 @@ import { Logger } from '../../src/lib/common.js';
 import { RunbookPicker, RunbookBuilder, inferUsecaseScope } from '../../src/lib/runbook.js';
 
 const runbooks = new Map();
+const environments = new Map();
 const warnings = [];
 
 beforeAll(async () => {
@@ -31,6 +32,7 @@ beforeAll(async () => {
       });
       const { content } = await builder._assemble();
       runbooks.set(profile.metadata.name, content);
+      environments.set(profile.metadata.name, environment);
     }
   } finally {
     Logger.warn = warn;
@@ -69,4 +71,21 @@ test('runbooks leave no unresolved template variables', () => {
     }
   }
   expect([...leaked]).toEqual([]);
+});
+
+test("runbooks do not leak the environment owner's DNS zone, email or VPN ranges", () => {
+  const leaked = [];
+  for (const [name, content] of runbooks) {
+    const spec = environments.get(name).spec;
+    const personal = [
+      spec.dns?.parentZone?.domain,
+      spec.dns?.parentZone?.hostedZoneId,
+      spec.acme?.email,
+      ...(spec.security?.vpnSourceRanges || []),
+    ].filter(Boolean);
+    for (const value of personal) {
+      if (content.includes(value)) leaked.push(`${name}: ${value}`);
+    }
+  }
+  expect(leaked).toEqual([]);
 });

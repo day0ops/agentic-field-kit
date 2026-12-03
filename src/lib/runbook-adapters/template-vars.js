@@ -17,6 +17,7 @@ const ENV_VAR_PATHS = {
   'dns.parentZone.hostedZoneId': 'DNS_HOSTED_ZONE_ID',
   'dns.parentZone.domain': 'DNS_PARENT_DOMAIN',
   'dns.childZone': 'DNS_CHILD_ZONE_NAME',
+  'security.vpnSourceRanges': 'VPN_SOURCE_RANGES',
 };
 
 // infra.clusters.<name>.<path> template -> the terraform output (a per-cluster list) it comes

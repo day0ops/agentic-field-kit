@@ -141,3 +141,22 @@ test('EnvAdapter export block does not duplicate a var that has a computed expor
   );
   expect(md.match(/export AWS_REGION=/g)).toHaveLength(1);
 });
+
+test('EnvAdapter never prints the environment owner values and asks the reader for them', () => {
+  const adapter = new EnvAdapter();
+  const md = adapter.generate(
+    2,
+    mockSelection,
+    [],
+    [
+      { name: 'DNS_PARENT_DOMAIN', value: 'owner.example.org', comment: 'Parent zone' },
+      { name: 'ACME_EMAIL', value: 'owner@example.org', hideFromTable: true },
+      { name: 'AWS_REGION', value: 'ap-southeast-2' },
+    ]
+  );
+  expect(md).not.toContain('owner.example.org');
+  expect(md).not.toContain('owner@example.org');
+  expect(md).toContain('export DNS_PARENT_DOMAIN=""');
+  expect(md).toContain('export ACME_EMAIL=""');
+  expect(md).toContain('export AWS_REGION="ap-southeast-2"');
+});
