@@ -958,7 +958,7 @@ ${
 }EOF
 \`\`\`
 
-kagent UI available at: **https://${hostname}**
+kagent UI available at: \`https://${hostname}\`
 
 `;
   }

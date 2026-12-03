@@ -419,3 +419,22 @@ test('UseCaseAdapter.envVars collects vars declared by each usecase feature, ded
   const names = new UseCaseAdapter().envVars({ usecases: [usecase] }).map(v => v.name);
   expect(names.sort()).toEqual(['MY_ENTRA_SECRET', 'MY_SECRET', 'OPENAI_API_KEY']);
 });
+
+test('UseCaseAdapter formats env vars, paths and URLs in step and goal prose as inline code', async () => {
+  const usecase = {
+    metadata: { name: 'x' },
+    spec: {
+      features: [{ name: 'mcp-server', description: 'Route /openai to https://api.openai.com/v1' }],
+      tests: [
+        {
+          name: 't',
+          description: 'Requires OPENAI_API_KEY and hits /openai/chat',
+          steps: [{ action: 'wait', duration: 1 }],
+        },
+      ],
+    },
+  };
+  const md = await new UseCaseAdapter().generate(8, { usecases: [usecase] });
+  expect(md).toContain('**Route `/openai` to `https://api.openai.com/v1`**');
+  expect(md).toContain('Requires `OPENAI_API_KEY` and hits `/openai/chat`');
+});

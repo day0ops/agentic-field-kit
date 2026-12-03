@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { dump as yamlDump } from 'js-yaml';
 import { AgentgatewayBackendFeature } from '../../../features/traffic-management/agentgateway-backend/index.js';
 import { IngressHttpRouteFeature } from '../../../features/traffic-management/ingress-httproute/index.js';
+import { codifyProse } from './codify.js';
 import { FeatureManager } from '../feature.js';
 import '../../../features/index.js';
 import { UseCaseTestRunner } from '../usecase-tests.js';
@@ -130,7 +131,7 @@ export class UseCaseAdapter {
         const clusterNames = (feature.clusters || []).map(c => c.name);
         const FeatureClass = FEATURE_BUILDERS[feature.name];
 
-        lines.push(`**${feature.description || feature.name}**`);
+        lines.push(`**${codifyProse(feature.description || feature.name)}**`);
         lines.push('');
 
         if (FeatureClass?.buildRunbook) {
@@ -213,7 +214,7 @@ export class UseCaseAdapter {
     if (test.description) {
       lines.push('<div class="test-section-label">Goal</div>');
       lines.push('');
-      lines.push(test.description);
+      lines.push(codifyProse(test.description));
       lines.push('');
     }
 
@@ -403,7 +404,7 @@ export class UseCaseAdapter {
         const clusterNames = (feature.clusters || []).map(c => c.name);
         const FeatureClass = FEATURE_BUILDERS[feature.name];
 
-        lines.push(`**${feature.description || feature.name}**`);
+        lines.push(`**${codifyProse(feature.description || feature.name)}**`);
         lines.push('');
 
         if (FeatureClass?.buildRunbook) {
