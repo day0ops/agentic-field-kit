@@ -3,9 +3,13 @@ import inquirer from 'inquirer';
 import chalk from 'chalk';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
 import { glob } from 'glob';
 import { Prompts } from './prompts.js';
+import { PersonalValues, READER_VARS } from './runbook-adapters/personal.js';
+
+const PROJECT_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function _choiceName(label) {
   return '  ' + label;
@@ -124,11 +128,11 @@ export class RunbookPicker {
   }
 
   async listProfiles() {
-    const files = await glob('config/profiles/*.yaml');
+    const files = await glob('config/profiles/*.yaml', { cwd: PROJECT_ROOT });
     const loaded = await Promise.all(
       files.map(async f => {
         try {
-          return yamlLoad(await fs.promises.readFile(f, 'utf8'));
+          return yamlLoad(await fs.promises.readFile(path.join(PROJECT_ROOT, f), 'utf8'));
         } catch {
           return null;
         }
@@ -138,22 +142,22 @@ export class RunbookPicker {
   }
 
   async loadInfraProfile(name) {
-    const filePath = `config/infra/${name}.yaml`;
+    const filePath = path.join(PROJECT_ROOT, 'config/infra', `${name}.yaml`);
     return yamlLoad(await fs.promises.readFile(filePath, 'utf8'));
   }
 
   async loadEnvironment(name) {
-    const filePath = `config/environments/${name}.yaml`;
+    const filePath = path.join(PROJECT_ROOT, 'config/environments', `${name}.yaml`);
     return yamlLoad(await fs.promises.readFile(filePath, 'utf8'));
   }
 
   async listUsecases(infraProfile) {
-    const files = await glob('config/usecases/**/*.yaml');
+    const files = await glob('config/usecases/**/*.yaml', { cwd: PROJECT_ROOT });
     const clusterNames = (infraProfile.spec.clusters || []).map(c => c.name);
     const loaded = await Promise.all(
       files.map(async f => {
         try {
-          const data = yamlLoad(await fs.promises.readFile(f, 'utf8'));
+          const data = yamlLoad(await fs.promises.readFile(path.join(PROJECT_ROOT, f), 'utf8'));
           if (data) {
             // Derive category from path: config/usecases/<scope>/<category>/...
             const parts = f.split('/');
@@ -168,6 +172,7 @@ export class RunbookPicker {
     );
     return loaded.filter(u => {
       if (!u || u.kind !== 'UseCase') return false;
+      if (u.spec?.infra && u.spec.infra !== infraProfile.metadata?.name) return false;
       if (!u.spec?.clusters || u.spec.clusters.length === 0) return true;
       return u.spec.clusters.some(c => clusterNames.includes(c.name));
     });
@@ -283,7 +288,6 @@ export class RunbookBuilder {
     // vars, since env vars (credentials, region, etc.) must be predefined before terraform
     // can use them.
     const labs01 = infraAdapter.generate(0, this.selection);
-    const lab2 = envAdapter.generate(2, this.selection, allEnvVars, allEnvExports);
     const lab3 = infraAdapter.generateProvisioning(3, this.selection);
     const lab4 = diagramAdapter.generate(4, this.selection);
     // Cert/trust bootstrap (cacerts secrets, SPIRE distinct roots) must exist before ANY
@@ -300,7 +304,11 @@ export class RunbookBuilder {
     let cleanupIndex = 1;
     const cleanupSections = [];
 
-    const usecaseCleanup = usecaseAdapter.generateCleanupSections(9, this.selection, cleanupIndex);
+    const usecaseCleanup = await usecaseAdapter.generateCleanupSections(
+      9,
+      this.selection,
+      cleanupIndex
+    );
     cleanupSections.push(...usecaseCleanup);
     cleanupIndex += usecaseCleanup.length;
 
@@ -323,9 +331,32 @@ export class RunbookBuilder {
       ? `## Lab 9 — Cleanup\n\n${cleanupSections.join('\n\n---\n\n')}`
       : '';
 
-    const body = [labs01, lab2, lab3, lab4, lab5, lab6, lab7, lab8, lab9]
-      .filter(Boolean)
-      .join('\n\n');
+    // Whoever configured the environment owns its DNS zone, email and VPN ranges; the reader
+    // gets references to variables they set themselves instead.
+    const personal = new PersonalValues(this.selection.environment);
+    const [n01, n3, n4, n5, n6, n7, n8, n9] = [
+      labs01,
+      lab3,
+      lab4,
+      lab5,
+      lab6,
+      lab7,
+      lab8,
+      lab9,
+    ].map(lab => personal.apply(lab));
+    const lab2Of = vars => envAdapter.generate(2, this.selection, vars, allEnvExports);
+    const referenced = [n01, n3, n4, n5, n6, n7, n8, n9, personal.apply(lab2Of(allEnvVars))]
+      .join('\n')
+      .match(/\$\{?(\w+)/g);
+    const readerVars = Object.keys(READER_VARS).filter(name =>
+      referenced?.some(ref => ref.replace(/^\$\{?/, '') === name)
+    );
+    const extraVars = readerVars
+      .filter(name => !seenVars.has(name) && !seenExports.has(name))
+      .map(name => ({ name, description: READER_VARS[name], required: true }));
+    const n2 = personal.apply(lab2Of([...allEnvVars, ...extraVars]));
+
+    const body = [n01, n2, n3, n4, n5, n6, n7, n8, n9].filter(Boolean).join('\n\n');
     const toc = _buildToc(body);
     const content = [header, toc, body].join('\n\n');
 

@@ -52,6 +52,9 @@ export class ArctlHelper {
    * @returns {Promise<string>} resolved binary path
    */
   static async resolve({ version = 'v2026.5.4' } = {}) {
+    // Runbook capture records the commands arctl would run; there is no binary to locate.
+    if (CommandRunner.recording) return 'arctl';
+
     // 1. Check PATH
     const r = await CommandRunner.exec('which arctl', { ignoreError: true });
     if (!r.exitCode && r.stdout?.trim()) return 'arctl';
@@ -152,22 +155,9 @@ export class ArctlHelper {
   static async #doLogin(bin, { registryUrl, oidcIssuerUrl, oidcClientId = 'ar-cli' }) {
     Logger.info(`arctl device-authorization login (${registryUrl})...`);
     await new Promise((resolve, reject) => {
-      const proc = spawn(
-        bin,
-        [
-          'user',
-          'login',
-          '--registry-url',
-          registryUrl,
-          '--oidc-issuer-url',
-          oidcIssuerUrl,
-          '--oidc-flow',
-          'device-authorization',
-          '--oidc-client-id',
-          oidcClientId,
-        ],
-        { stdio: 'inherit' }
-      );
+      const proc = spawn(bin, this.#loginArgs({ registryUrl, oidcIssuerUrl, oidcClientId }), {
+        stdio: 'inherit',
+      });
 
       proc.on('close', code => {
         if (code === 0) resolve();
@@ -176,6 +166,21 @@ export class ArctlHelper {
       proc.on('error', reject);
     });
     Logger.info('arctl login successful');
+  }
+
+  static #loginArgs({ registryUrl, oidcIssuerUrl, oidcClientId }) {
+    return [
+      'user',
+      'login',
+      '--registry-url',
+      registryUrl,
+      '--oidc-issuer-url',
+      oidcIssuerUrl,
+      '--oidc-flow',
+      'device-authorization',
+      '--oidc-client-id',
+      oidcClientId,
+    ];
   }
 
   /**
@@ -250,6 +255,13 @@ export class ArctlHelper {
     const b = binPath.includes('/') ? `"${binPath}"` : binPath;
     const registryFlag = registryUrl ? ` --registry-url ${registryUrl}` : '';
     const env = this.#execEnv(registryUrl);
+
+    // Runbook capture: show the login a reader needs before the apply.
+    if (CommandRunner.recording) {
+      await CommandRunner.exec(
+        [b, ...this.#loginArgs({ registryUrl, oidcIssuerUrl, oidcClientId })].join(' ')
+      );
+    }
 
     // Try apply with existing session first; only login if unauthenticated
     const tryApply = async () => {

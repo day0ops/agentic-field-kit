@@ -390,8 +390,7 @@ EOF
 
 Install Grafana dashboards: local JSON files under \`dashboards/<category>/*.json\`${
         dashboardCategories ? ` (categories: \`${dashboardCategories.join('`, `')}\`)` : ''
-      } are applied as ConfigMaps labeled \`grafana_dashboard: "1"\`, picked up automatically by the
-kube-prometheus-stack Grafana sidecar -- no restart needed, one ConfigMap per dashboard:
+      } are applied as ConfigMaps labeled \`grafana_dashboard: "1"\`, picked up automatically by the kube-prometheus-stack Grafana sidecar -- no restart needed, one ConfigMap per dashboard:
 
 \`\`\`bash
 kubectl apply -n ${ns} -f - <<'EOF'

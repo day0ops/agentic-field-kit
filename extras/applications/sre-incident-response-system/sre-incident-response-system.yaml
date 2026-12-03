@@ -9,7 +9,7 @@
 # retail-returns-agent-system's real MCP servers.
 #
 # Image tags come from config/environments/<env>.yaml's images.sreIRS.*
-# via {{env.images.sreIRS.*}} tokens below - bump the version there, not here.
+# via env.images.sreIRS.* tokens below - bump the version there, not here.
 apiVersion: v1
 kind: Namespace
 metadata:

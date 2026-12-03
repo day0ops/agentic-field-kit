@@ -525,6 +525,7 @@ blockquote {
   border-left: 4px solid var(--accent);
   border-radius: 0 8px 8px 0;
 }
+blockquote code, th code, .test-card :not(pre) > code { background: var(--surface); }
 blockquote p { margin: 0; }
 blockquote p + p { margin-top: 0.5rem; }
 

@@ -96,6 +96,8 @@ export class McpToolPolicyFeature extends Feature {
    * one this use case's actual per-server routes rely on).
    */
   async discoverBackendName(context) {
+    if (this.dryRun)
+      return this.recordBackendLookup(this.mcpServerName, this.backendDiscoveryNamespace);
     const contextFlag = context ? `--context=${context}` : '';
     const result = await CommandRunner.exec(
       `kubectl ${contextFlag} get enterpriseagentgatewaybackend -n ${this.backendDiscoveryNamespace} ` +

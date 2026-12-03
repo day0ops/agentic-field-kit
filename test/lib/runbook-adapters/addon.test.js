@@ -152,3 +152,32 @@ test('AddonAdapter.generateCleanupSections returns an empty array when there are
   const sections = await adapter.generateCleanupSections(8, selection, 1);
   expect(sections).toEqual([]);
 });
+
+test('AddonAdapter resolves environment-templated addon versions', async () => {
+  const adapter = new AddonAdapter();
+  const addons = await adapter._iterateAddons({
+    profile: {
+      spec: {
+        addons: {
+          global: [{ name: 'cert-manager', version: '{{env.addons.cert-manager.version}}' }],
+        },
+      },
+    },
+    infraProfile: { spec: { clusters: [{ name: 'east' }] } },
+    environment: { spec: { addons: { 'cert-manager': { version: '9.9.9' } } } },
+  });
+  expect(addons[0].addon.version).toBe('9.9.9');
+  expect(
+    await adapter.envExports({
+      profile: {
+        spec: {
+          addons: {
+            global: [{ name: 'cert-manager', version: '{{env.addons.cert-manager.version}}' }],
+          },
+        },
+      },
+      infraProfile: { spec: { clusters: [{ name: 'east' }] } },
+      environment: { spec: { addons: { 'cert-manager': { version: '9.9.9' } } } },
+    })
+  ).toContainEqual(expect.objectContaining({ name: 'CERT_MANAGER_VERSION', value: '9.9.9' }));
+});

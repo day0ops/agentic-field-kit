@@ -118,3 +118,45 @@ test('EnvAdapter dedup logic: first-occurrence wins', () => {
   expect(deduped).toHaveLength(1);
   expect(deduped[0].description).toBe('first');
 });
+
+test('EnvAdapter export block lists credentials, required first and optional commented out', () => {
+  const adapter = new EnvAdapter();
+  const md = adapter.generate(1, mockSelection, mockVars, mockExports);
+  const block = md.split('```bash')[1];
+  expect(block).toContain(
+    '# Credentials\nexport ENTERPRISE_ISTIO_LICENSE=""\nexport AWS_PROFILE=""'
+  );
+  expect(block).toContain('# Optional credentials\n# export GRAFANA_HOSTNAME=""');
+  expect(block).toContain('export AWS_REGION="ap-southeast-1"');
+  expect(block.indexOf('# Credentials')).toBeLessThan(block.indexOf('export AWS_REGION'));
+});
+
+test('EnvAdapter export block does not duplicate a var that has a computed export', () => {
+  const adapter = new EnvAdapter();
+  const md = adapter.generate(
+    1,
+    mockSelection,
+    [{ name: 'AWS_REGION', description: 'Region', required: true }],
+    mockExports
+  );
+  expect(md.match(/export AWS_REGION=/g)).toHaveLength(1);
+});
+
+test('EnvAdapter never prints the environment owner values and asks the reader for them', () => {
+  const adapter = new EnvAdapter();
+  const md = adapter.generate(
+    2,
+    mockSelection,
+    [],
+    [
+      { name: 'DNS_PARENT_DOMAIN', value: 'owner.example.org', comment: 'Parent zone' },
+      { name: 'ACME_EMAIL', value: 'owner@example.org', hideFromTable: true },
+      { name: 'AWS_REGION', value: 'ap-southeast-2' },
+    ]
+  );
+  expect(md).not.toContain('owner.example.org');
+  expect(md).not.toContain('owner@example.org');
+  expect(md).toContain('export DNS_PARENT_DOMAIN=""');
+  expect(md).toContain('export ACME_EMAIL=""');
+  expect(md).toContain('export AWS_REGION="ap-southeast-2"');
+});

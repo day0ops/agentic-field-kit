@@ -235,3 +235,10 @@ test('HtmlRenderer.render gives the h4 "Deploy" heading in the lab body a matchi
   const html = new HtmlRenderer().render(SYNTHETIC_MARKDOWN, baseSelection);
   expect(html).toMatch(/<h4 id="deploy">Deploy<\/h4>/);
 });
+
+test('inline code inside blockquotes, table headers and test cards has a contrasting background', () => {
+  const html = new HtmlRenderer().render(SYNTHETIC_MARKDOWN, baseSelection);
+  expect(html).toContain(
+    'blockquote code, th code, .test-card :not(pre) > code { background: var(--surface); }'
+  );
+});

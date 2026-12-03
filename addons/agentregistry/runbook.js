@@ -83,9 +83,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
   const ambientBlock = cfg.ambient
     ? `
 
-Required for this cluster to reach a *.mesh.internal cross-cluster hostname at all (e.g.
-registering a remote kagent Runtime) -- outside the ambient mesh that hostname suffix doesn't
-resolve:
+Required for this cluster to reach a *.mesh.internal cross-cluster hostname at all (e.g. registering a remote kagent Runtime) -- outside the ambient mesh that hostname suffix doesn't resolve:
 
 \`\`\`bash
 kubectl create namespace ${ns} --dry-run=client -o yaml | kubectl apply -f -

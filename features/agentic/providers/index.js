@@ -1,5 +1,20 @@
 import { Feature } from '../../../src/lib/feature.js';
 
+const PROVIDER_ENV_DESCRIPTIONS = {
+  OPENAI_API_KEY: 'OpenAI API key',
+  ANTHROPIC_API_KEY: 'Anthropic API key',
+  GEMINI_API_KEY: 'Gemini API key',
+  AZURE_OPENAI_API_KEY: 'Azure OpenAI API key',
+  AZURE_OPENAI_ENDPOINT: 'Azure OpenAI endpoint URL',
+  AWS_BEDROCK_API_KEY: 'AWS Bedrock API key',
+  AWS_ACCESS_KEY_ID: 'AWS access key ID for Bedrock',
+  AWS_SECRET_ACCESS_KEY: 'AWS secret access key for Bedrock',
+  AWS_SESSION_TOKEN: 'AWS session token for Bedrock, when using temporary credentials',
+  GOOGLE_APPLICATION_CREDENTIALS: 'GCP bearer token for Vertex AI',
+  GCP_PROJECT: 'GCP project ID for Vertex AI',
+  GCP_LOCATION: 'GCP region for Vertex AI (default: us-central1)',
+};
+
 /**
  * ProvidersFeature
  *
@@ -104,6 +119,37 @@ export class ProvidersFeature extends Feature {
 
   getFeaturePath() {
     return 'agentic/providers';
+  }
+
+  envVars() {
+    const configs = this.useGroups
+      ? this.groups.flatMap(g => g.providers.map(p => (typeof p === 'string' ? { name: p } : p)))
+      : this.normalizedProviders;
+    const byName = new Map();
+    const add = (name, required, description) => {
+      if (!byName.has(name)) byName.set(name, { name, required, description });
+    };
+    for (const config of configs) {
+      const providerName = config.providerName || config.name;
+      for (const name of this.getRequiredEnvVars(config)) {
+        add(
+          name,
+          true,
+          PROVIDER_ENV_DESCRIPTIONS[name] || `API key for provider \`${providerName}\``
+        );
+      }
+      if (providerName === 'azure-openai' && !config.endpoint) {
+        add('AZURE_OPENAI_ENDPOINT', true, PROVIDER_ENV_DESCRIPTIONS.AZURE_OPENAI_ENDPOINT);
+      }
+      if (providerName === 'vertex-ai') {
+        add('GCP_PROJECT', !config.projectId, PROVIDER_ENV_DESCRIPTIONS.GCP_PROJECT);
+        add('GCP_LOCATION', false, PROVIDER_ENV_DESCRIPTIONS.GCP_LOCATION);
+      }
+      if (providerName === 'bedrock' && config.authMode === 'credentials') {
+        add('AWS_SESSION_TOKEN', false, PROVIDER_ENV_DESCRIPTIONS.AWS_SESSION_TOKEN);
+      }
+    }
+    return [...byName.values()];
   }
 
   // ── CRD helpers ────────────────────────────────────────────────────────────

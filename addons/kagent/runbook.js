@@ -383,9 +383,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
   if (cfg.ambient) {
     ambientBlock = `**Step ${nextStep()}: Label the namespace for ambient dataplane mode**
 
-Required for this cluster's kagent-controller to be reachable via a *.mesh.internal cross-cluster
-hostname at all -- outside the ambient mesh that hostname suffix doesn't resolve (confirmed live:
-NXDOMAIN from a non-ambient namespace vs. a real answer from an ambient one).
+Required for this cluster's kagent-controller to be reachable via a *.mesh.internal cross-cluster hostname at all -- outside the ambient mesh that hostname suffix doesn't resolve (confirmed live: NXDOMAIN from a non-ambient namespace vs. a real answer from an ambient one).
 
 \`\`\`bash
 kubectl create namespace $KAGENT_NAMESPACE --context ${ctx} --dry-run=client -o yaml | kubectl apply --context ${ctx} -f -
@@ -846,8 +844,7 @@ kubectl --context ${ctx} rollout status ds/atelet -n $SUBSTRATE_NAMESPACE --time
   if (clickhouseCredentialsStep) {
     clickhouseCredentialsBlock = `**Step ${clickhouseCredentialsStep} - Generate ClickHouse credentials:**
 
-Idempotent: reads back an existing Secret rather than rotating a live credential on redeploy.
-The otel-collector addon reads this same Secret for its ClickHouse exporter credentials.
+Idempotent: reads back an existing Secret rather than rotating a live credential on redeploy. The otel-collector addon reads this same Secret for its ClickHouse exporter credentials.
 
 \`\`\`bash
 CLICKHOUSE_CREDS=$(kubectl --context ${ctx} get secret ${CLICKHOUSE_CREDENTIALS_SECRET} -n $KAGENT_NAMESPACE \\
@@ -871,8 +868,7 @@ fi
   if (oidcSecretStep) {
     oidcSecretBlock = `**Step ${oidcSecretStep} - Reconcile the kagent-enterprise-oidc-secret:**
 
-The alpha chart's \`enterprise.oidc.secretRef\` points at this Secret rather than taking the
-client secret inline.
+The alpha chart's \`enterprise.oidc.secretRef\` points at this Secret rather than taking the client secret inline.
 
 \`\`\`bash
 kubectl --context ${ctx} create secret generic kagent-enterprise-oidc-secret -n $KAGENT_NAMESPACE \\
@@ -887,8 +883,7 @@ kubectl --context ${ctx} create secret generic kagent-enterprise-oidc-secret -n 
   if (uiExposureStep) {
     uiExposureBlock = `**Step ${uiExposureStep} - Create the UI's Certificate and Gateway:**
 
-The chart's native \`ui.httpRoute.*\` values (set on the controller install below) attach an
-HTTPRoute to this Gateway.
+The chart's native \`ui.httpRoute.*\` values (set on the controller install below) attach an HTTPRoute to this Gateway.
 
 \`\`\`bash
 kubectl apply --context ${ctx} -f - <<EOF
@@ -963,7 +958,7 @@ ${
 }EOF
 \`\`\`
 
-kagent UI available at: **https://${hostname}**
+kagent UI available at: \`https://${hostname}\`
 
 `;
   }
@@ -984,12 +979,7 @@ kagent UI available at: **https://${hostname}**
 
 **Step ${rbacPolicyStep} — Apply catalog RBAC (EnterpriseKagentRBACPolicy):**
 
-With zero policies, every authenticated caller can view and manage every catalog resource (the
-chart's own default-allow). Creating any policy flips the whole cluster to default-deny
-immediately, including for admins, unless a matching policy exists -- apply the admins policy
-first for that reason. Principals match the \`groups\` token claim (the chart's own default,
-\`enterprise.rbac.groupsClaim\`); the keycloak addon's own group-membership mapper already emits a
-claim literally named \`Groups\`, so no Helm-side override is needed.
+With zero policies, every authenticated caller can view and manage every catalog resource (the chart's own default-allow). Creating any policy flips the whole cluster to default-deny immediately, including for admins, unless a matching policy exists -- apply the admins policy first for that reason. Principals match the \`groups\` token claim (the chart's own default, \`enterprise.rbac.groupsClaim\`); the keycloak addon's own group-membership mapper already emits a claim literally named \`Groups\`, so no Helm-side override is needed.
 
 \`\`\`bash
 kubectl apply --context ${ctx} -f - <<EOF
@@ -1040,8 +1030,7 @@ ${catalogViewGrants}
 EOF
 \`\`\`
 
-Readers get \`kagent:traces\` (metadata/graphs) but never \`kagent:traces:payloads\` -- that would
-expose every user's prompt/response/tool text.`;
+Readers get \`kagent:traces\` (metadata/graphs) but never \`kagent:traces:payloads\` -- that would expose every user's prompt/response/tool text.`;
   }
 
   // Order matches deploy(): controller install, then _registerClusters(), then
@@ -1067,9 +1056,7 @@ EOF`
 ${applyCmds}
 \`\`\`
 
-Requires the solo-ui addon's management-crds already installed on ${clusterName}. This is a plain
-marker object (spec: {}); it does not affect relay telemetry, which flows regardless. It only
-gates whether a relay-connected cluster shows up as registered vs. unregistered in the UI.`;
+Requires the solo-ui addon's management-crds already installed on ${clusterName}. This is a plain marker object (spec: {}); it does not affect relay telemetry, which flows regardless. It only gates whether a relay-connected cluster shows up as registered vs. unregistered in the UI.`;
   }
 
   const globalServices = Array.isArray(cfg.globalServices) ? cfg.globalServices : [];
@@ -1097,10 +1084,7 @@ ${labelCmds}
 
 **Step ${nextStep()}: Disable cross-cluster trust-domain validation on kagent waypoints**
 
-Every kagent-created waypoint's own TrustDomainVerifier (agentgateway-enterprise) only trusts its
-own cluster's trust domain by default, rejecting a cross-cluster caller's mTLS identity even though
-the underlying cert chain validates fine. kagent gives no per-agent hook for this -- it's applied
-cluster-wide via the shared \`enterprise-agentgateway-waypoint\` GatewayClass's own \`parametersRef\`.
+Every kagent-created waypoint's own TrustDomainVerifier (agentgateway-enterprise) only trusts its own cluster's trust domain by default, rejecting a cross-cluster caller's mTLS identity even though the underlying cert chain validates fine. kagent gives no per-agent hook for this -- it's applied cluster-wide via the shared \`enterprise-agentgateway-waypoint\` GatewayClass's own \`parametersRef\`.
 
 \`\`\`bash
 kubectl apply --context ${ctx} -f - <<EOF

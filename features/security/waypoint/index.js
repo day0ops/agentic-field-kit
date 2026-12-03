@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
+import { CommandRunner } from '../../../src/lib/common.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,9 +108,8 @@ export class WaypointFeature extends Feature {
             'info'
           );
           try {
-            execSync(
-              `kubectl ${contextFlag}label namespace ${namespace} istio.io/use-waypoint=${waypointName} --overwrite`,
-              { stdio: 'pipe' }
+            await CommandRunner.exec(
+              `kubectl ${contextFlag}label namespace ${namespace} istio.io/use-waypoint=${waypointName} --overwrite`
             );
           } catch (error) {
             this.log(`Warning: Could not label namespace: ${error.message}`, 'warn');
@@ -121,9 +121,8 @@ export class WaypointFeature extends Feature {
             'info'
           );
           try {
-            execSync(
-              `kubectl ${contextFlag}label service ${svcName} -n ${namespace} istio.io/use-waypoint=${waypointName} --overwrite`,
-              { stdio: 'pipe' }
+            await CommandRunner.exec(
+              `kubectl ${contextFlag}label service ${svcName} -n ${namespace} istio.io/use-waypoint=${waypointName} --overwrite`
             );
           } catch (error) {
             this.log(`Warning: Could not label service: ${error.message}`, 'warn');

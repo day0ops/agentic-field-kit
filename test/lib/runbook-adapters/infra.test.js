@@ -114,3 +114,30 @@ test('InfraAdapter.generateCleanupSections produces a terraform destroy step', (
   expect(sections[0]).toContain('### Lab 8.4 — Destroy Infrastructure');
   expect(sections[0]).toContain('terraform -chdir=environments/eks destroy');
 });
+
+test('InfraAdapter.generateProvisioning extracts the infra outputs later labs reference', () => {
+  const adapter = new InfraAdapter();
+  const withRefs = {
+    ...mockSelection,
+    usecases: [{ spec: { networkId: '{{infra.clusters.east.network.vpcId}}' } }],
+  };
+  const md = adapter.generateProvisioning(3, withRefs);
+  expect(md).toContain('### Extract Infra Outputs');
+  expect(md).toContain(
+    `export EAST_VPC_ID="$(terraform -chdir=environments/eks output -json eks_vpc_ids | jq -r '.[0]')"`
+  );
+  expect(adapter.generateProvisioning(3, mockSelection)).not.toContain('Extract Infra Outputs');
+});
+
+test('InfraAdapter references GCP_PROJECT instead of a configured project id for GKE', () => {
+  const adapter = new InfraAdapter();
+  const gke = {
+    ...mockSelection,
+    infraProfile: { spec: { name: 'x', provider: 'gke', clusters: [{ name: 'demo' }] } },
+    environment: { spec: { gcp: { project: 'someones-project' } } },
+  };
+  expect(adapter.envVars(gke).map(v => v.name)).toContain('GCP_PROJECT');
+  const md = adapter.generate(0, gke);
+  expect(md).toContain('gcloud config set project $GCP_PROJECT');
+  expect(md).not.toContain('someones-project');
+});

@@ -1,5 +1,6 @@
 // test/lib/runbook.test.js
 import { test, expect } from 'bun:test';
+import { tmpdir } from 'os';
 import inquirer from 'inquirer';
 import { inferUsecaseScope } from '../../src/lib/runbook.js';
 
@@ -81,8 +82,16 @@ const mockUsecase = {
   spec: {
     diagram: 'sequenceDiagram\n  Client->>AGW: request\n  AGW->>KC: token check',
     features: [
-      { name: 'mcp-server', description: 'Deploy MCP server', config: { namespace: 'mcp' } },
-      { name: 'mcp-auth', description: 'Enforce auth', config: {} },
+      {
+        name: 'mcp-server',
+        description: 'Deploy MCP server',
+        config: { namespace: 'mcp', image: 'mcp-image:1' },
+      },
+      {
+        name: 'env-secret',
+        description: 'Enforce auth',
+        config: { secretName: 's', namespace: 'mcp', envVar: 'MCP_AUTH_SECRET' },
+      },
     ],
     tests: [{ name: 'auth-enforced', description: 'Verify unauthenticated request is rejected' }],
   },
@@ -190,4 +199,34 @@ test('RunbookBuilder.build() writes markdown file with all required sections', a
 
   // Cleanup
   fs.rmSync(fullSelection.outputDir, { recursive: true });
+});
+
+test('RunbookPicker resolves configs from the install root, not cwd', async () => {
+  const picker = new RunbookPicker();
+  const original = process.cwd();
+  process.chdir(tmpdir());
+  try {
+    const profiles = await picker.listProfiles();
+    expect(profiles.length).toBeGreaterThan(0);
+    const withInfra = profiles.find(p => p.spec?.infra && p.spec?.environment);
+    const infra = await picker.loadInfraProfile(withInfra.spec.infra);
+    const environment = await picker.loadEnvironment(withInfra.spec.environment);
+    expect(infra.kind).toBe('InfraProfile');
+    expect(environment.kind).toBe('Environment');
+    expect((await picker.listUsecases(infra)).length).toBeGreaterThan(0);
+  } finally {
+    process.chdir(original);
+  }
+});
+
+test('RunbookPicker.listUsecases excludes usecases pinned to a different infra profile', async () => {
+  const picker = new RunbookPicker();
+  const eks = await picker.loadInfraProfile('eks-single-cluster-substrate');
+  const gke = await picker.loadInfraProfile('gke-single-cluster-substrate');
+  const eksNames = (await picker.listUsecases(eks)).map(u => u.metadata.name);
+  const gkeNames = (await picker.listUsecases(gke)).map(u => u.metadata.name);
+  expect(eksNames).toContain('agora-demo-eks');
+  expect(eksNames).not.toContain('fraud-investigation-swarm');
+  expect(gkeNames).toContain('fraud-investigation-swarm');
+  expect(gkeNames).not.toContain('agora-demo-eks');
 });

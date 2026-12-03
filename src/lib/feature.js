@@ -1,6 +1,6 @@
 import yaml from 'js-yaml';
 import { readFile, writeFile, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
@@ -10,6 +10,23 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const PROJECT_ROOT = join(__dirname, '../..');
 const DEFAULT_NAMESPACE = 'default';
+
+// `<arctl> apply [--registry-url X] -f "<file>"`: the manifest is read now, since the
+// feature deletes its temp file once deploy() returns.
+const ARCTL_APPLY = /^(\S*arctl"?) apply(.*?) -f "([^"]+)"$/;
+
+function _commandToOp(command) {
+  const arctl = command.match(ARCTL_APPLY);
+  if (arctl) {
+    return {
+      kind: 'arctl-apply',
+      command: `arctl apply${arctl[2]}`,
+      yaml: readFileSync(arctl[3], 'utf8'),
+    };
+  }
+  // arctl delete/get redirect their output to temp files; the redirection is plumbing.
+  return { kind: 'shell', command: command.replace(/ > "[^"]*" 2> "[^"]*"$/, '') };
+}
 
 /**
  * Base class for all features
@@ -28,7 +45,9 @@ export class Feature {
     this.spinner = null;
     // Dry run mode
     this.dryRun = !!config.dryRun;
-    this._dryRunYaml = this.dryRun ? [] : undefined;
+    // Operations a dry run records instead of performing, in order:
+    // {kind: 'manifest' | 'arctl-apply', yaml, command?} | {kind: 'shell', command}
+    this._dryRunOps = this.dryRun ? [] : undefined;
   }
 
   /**
@@ -74,6 +93,17 @@ export class Feature {
   }
 
   /**
+   * Env vars this feature reads at deploy time, surfaced in the runbook's env var table
+   * and copy-paste export block. Subclasses that read process.env override this, resolving
+   * config-driven names (e.g. clientSecretEnvVar) from the constructed instance. A feature
+   * that starts reading a new env var must override this in the same change.
+   * @returns {Array<{name: string, required: boolean, description: string}>}
+   */
+  envVars() {
+    return [];
+  }
+
+  /**
    * Get the path to this feature's directory
    */
   getFeaturePath() {
@@ -84,6 +114,10 @@ export class Feature {
    * Helper: Apply Kubernetes resource YAML
    */
   async applyYaml(yamlContent, context = null) {
+    if (this.dryRun) {
+      this._dryRunOps.push({ kind: 'manifest', yaml: yamlContent });
+      return;
+    }
     const tempFile = join(tmpdir(), `agentic-feature-${Date.now()}.yaml`);
     try {
       await writeFile(tempFile, yamlContent, 'utf8');
@@ -101,15 +135,27 @@ export class Feature {
   }
 
   /**
+   * Dry run: AgentRegistry generates the Backend names, so the runbook first resolves the real
+   * name into a shell variable and the manifest references it through a `<set VAR>` placeholder.
+   * @returns {string} the placeholder to use as the Backend name
+   */
+  recordBackendLookup(serverName, namespace) {
+    const varName = `${serverName.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_BACKEND`;
+    this._dryRunOps.push({
+      kind: 'shell',
+      command:
+        `export ${varName}=$(kubectl get enterpriseagentgatewaybackend -n ${namespace} ` +
+        `-l agentregistry.solo.io/ownerName=${serverName},agentregistry.solo.io/ownerKind=Deployment ` +
+        `-o jsonpath='{.items[0].metadata.name}')`,
+    });
+    return `<set ${varName}>`;
+  }
+
+  /**
    * Helper: Apply Kubernetes resource object
    */
   async applyResource(resource, context = null) {
-    const yamlContent = yaml.dump(resource, { lineWidth: -1, indent: 2 });
-    if (this.dryRun && this._dryRunYaml) {
-      this._dryRunYaml.push(yamlContent);
-      return;
-    }
-    await this.applyYaml(yamlContent, context);
+    await this.applyYaml(yaml.dump(resource, { lineWidth: -1, indent: 2 }), context);
   }
 
   /**
@@ -322,6 +368,24 @@ export class FeatureManager {
   }
 
   /**
+   * Env vars a registered feature reads when deployed with the given config.
+   * @param {string} name - Feature name
+   * @param {Object} [config] - Feature config, as it appears in a usecase step
+   * @returns {Array<{name: string, required: boolean, description: string}>} [] if unregistered
+   */
+  static envVars(name, config = {}) {
+    const FeatureClass = this.get(name);
+    if (!FeatureClass) return [];
+    const isAddon = FeatureClass.prototype instanceof AddonFeature;
+    const feature = new FeatureClass(name, {
+      ...(isAddon ? {} : { namespace: this.defaultNamespace }),
+      ...config,
+      dryRun: true,
+    });
+    return feature.envVars();
+  }
+
+  /**
    * Deploy a feature
    */
   static async deploy(name, config = {}, options = {}) {
@@ -351,7 +415,7 @@ export class FeatureManager {
 
       if (options.dryRun) {
         await feature.deploy();
-        return feature._dryRunYaml || [];
+        return feature._dryRunOps.filter(op => op.kind === 'manifest').map(op => op.yaml);
       }
 
       const namespaceMsg =
@@ -367,6 +431,55 @@ export class FeatureManager {
       spinner.fail(`Failed to deploy feature '${name}'`);
       throw error;
     }
+  }
+
+  /**
+   * Run a feature in capture mode and return the operations its deploy() would perform,
+   * without touching any cluster or registry. Used to render runnable runbook steps.
+   * Secrets read from env vars appear as `<set VAR>` placeholders, never their values.
+   * @param {string} name - Feature name
+   * @param {Object} [config] - Feature config, as it appears in a usecase step
+   * @returns {Promise<Array<{kind: 'manifest'|'arctl-apply'|'shell', yaml?: string, command?: string}>>}
+   */
+  static async capture(name, config = {}) {
+    return this.#capture(name, config, 'deploy');
+  }
+
+  /**
+   * Same as capture(), for the operations the feature's cleanup() would perform.
+   */
+  static async captureCleanup(name, config = {}) {
+    return this.#capture(name, config, 'cleanup');
+  }
+
+  static async #capture(name, config, method) {
+    const FeatureClass = this.get(name);
+    if (!FeatureClass) {
+      throw new Error(`Feature '${name}' is not registered`);
+    }
+    const isAddon = FeatureClass.prototype instanceof AddonFeature;
+    const feature = new FeatureClass(name, {
+      ...(isAddon ? {} : { namespace: this.defaultNamespace }),
+      ...config,
+      dryRun: true,
+    });
+    const ops = feature._dryRunOps;
+    // Features that shell out directly (execSync) must still find no cluster to talk to.
+    const kubeconfig = process.env.KUBECONFIG;
+    process.env.KUBECONFIG = join(tmpdir(), 'agentic-capture-no-kubeconfig');
+    const wasMuted = Logger.muted;
+    Logger.muted = true;
+    try {
+      await CommandRunner.record(
+        command => ops.push(_commandToOp(command)),
+        () => feature[method]()
+      );
+    } finally {
+      Logger.muted = wasMuted;
+      if (kubeconfig === undefined) delete process.env.KUBECONFIG;
+      else process.env.KUBECONFIG = kubeconfig;
+    }
+    return ops;
   }
 
   /**

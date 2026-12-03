@@ -1,4 +1,5 @@
 // src/lib/runbook-adapters/infra.js
+import { referencedInfraOutputs } from './template-vars.js';
 
 export class InfraAdapter {
   envVars(selection) {
@@ -15,6 +16,13 @@ export class InfraAdapter {
       vars.push({
         name: 'AWS_PROFILE',
         description: 'AWS CLI profile configured for the target account',
+        required: true,
+      });
+    }
+    if (provider === 'gke') {
+      vars.push({
+        name: 'GCP_PROJECT',
+        description: 'GCP project the clusters run in',
         required: true,
       });
     }
@@ -102,7 +110,7 @@ Verify access:
 aws sts get-caller-identity --region ${region}
 \`\`\``;
     } else if (isGke) {
-      const project = environment.spec.gcp?.project || '<your-gcp-project>';
+      const project = '$GCP_PROJECT';
       authSection = `### GCP Credentials
 
 \`\`\`bash
@@ -198,9 +206,7 @@ git clone https://github.com/day0ops/terraform-cloud-provisioner
 cd terraform-cloud-provisioner
 \`\`\`
 
-Create \`${envDir}/terraform.tfvars\`. This writes the shell variables from
-**Lab 2 — Environment Variables** into the file, so the same command produces a correct
-file in any environment:
+Create \`${envDir}/terraform.tfvars\`. This writes the shell variables from **Lab 2 — Environment Variables** into the file, so the same command produces a correct file in any environment:
 
 \`\`\`bash
 cat > ${envDir}/terraform.tfvars <<EOF
@@ -231,6 +237,26 @@ Expected: ${clusters.length} context${clusters.length !== 1 ? 's' : ''} listed (
 
 \`\`\`bash
 ${contextExports}
+\`\`\`${this._infraOutputsSection(selection, envDir, clusters)}`;
+  }
+
+  // Values that later labs take from infra state (VPC, NAT IP, storage bucket, ...).
+  _infraOutputsSection(selection, envDir, clusters) {
+    const outputs = referencedInfraOutputs(selection);
+    if (outputs.length === 0) return '';
+    const prefix = (selection.infraProfile.spec.provider || 'eks').replace(/-/g, '_');
+    const exports = outputs.map(o => {
+      const index = clusters.findIndex(c => c.name === o.cluster);
+      return `export ${o.name}="$(terraform -chdir=${envDir} output -json ${prefix}_${o.output} | jq -r '${o.jq(index)}')"`;
+    });
+    return `
+
+### Extract Infra Outputs
+
+Later labs reference these values from the provisioned infrastructure. If you did not provision with terraform, set them to the matching values of your own clusters.
+
+\`\`\`bash
+${exports.join('\n')}
 \`\`\``;
   }
 

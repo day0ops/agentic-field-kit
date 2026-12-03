@@ -7,7 +7,7 @@
 # feature steps -- none of them live in this manifest anymore.
 #
 # Image tags come from config/environments/<env>.yaml's images.retailReturns.*
-# (see aws-dev.yaml) via {{env.images.retailReturns.*}} tokens below -- bump the
+# (see aws-dev.yaml) via env.images.retailReturns.* tokens below -- bump the
 # version there, not here.
 #
 apiVersion: v1

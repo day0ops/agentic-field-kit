@@ -3,7 +3,7 @@ import yaml from 'js-yaml';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execSync } from 'child_process';
+import { CommandRunner } from '../../../src/lib/common.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -170,9 +170,8 @@ export class GatewayFeature extends Feature {
         );
         try {
           const contextFlag = context ? `--context=${context} ` : '';
-          execSync(
-            `kubectl ${contextFlag}annotate gateway ${gatewayName} networking.istio.io/service-type=${serviceType} --namespace=${namespace} --overwrite`,
-            { stdio: 'inherit' }
+          await CommandRunner.exec(
+            `kubectl ${contextFlag}annotate gateway ${gatewayName} networking.istio.io/service-type=${serviceType} --namespace=${namespace} --overwrite`
           );
         } catch (error) {
           this.log(`Warning: Could not annotate gateway${contextInfo}: ${error.message}`, 'warn');
