@@ -171,6 +171,7 @@ export class RunbookPicker {
     );
     return loaded.filter(u => {
       if (!u || u.kind !== 'UseCase') return false;
+      if (u.spec?.infra && u.spec.infra !== infraProfile.metadata?.name) return false;
       if (!u.spec?.clusters || u.spec.clusters.length === 0) return true;
       return u.spec.clusters.some(c => clusterNames.includes(c.name));
     });

@@ -210,3 +210,15 @@ test('RunbookPicker resolves configs from the install root, not cwd', async () =
     process.chdir(original);
   }
 });
+
+test('RunbookPicker.listUsecases excludes usecases pinned to a different infra profile', async () => {
+  const picker = new RunbookPicker();
+  const eks = await picker.loadInfraProfile('eks-single-cluster-substrate');
+  const gke = await picker.loadInfraProfile('gke-single-cluster-substrate');
+  const eksNames = (await picker.listUsecases(eks)).map(u => u.metadata.name);
+  const gkeNames = (await picker.listUsecases(gke)).map(u => u.metadata.name);
+  expect(eksNames).toContain('agora-demo-eks');
+  expect(eksNames).not.toContain('fraud-investigation-swarm');
+  expect(gkeNames).toContain('fraud-investigation-swarm');
+  expect(gkeNames).not.toContain('agora-demo-eks');
+});
