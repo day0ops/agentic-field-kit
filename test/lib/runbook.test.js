@@ -1,5 +1,6 @@
 // test/lib/runbook.test.js
 import { test, expect } from 'bun:test';
+import { tmpdir } from 'os';
 import inquirer from 'inquirer';
 import { inferUsecaseScope } from '../../src/lib/runbook.js';
 
@@ -190,4 +191,22 @@ test('RunbookBuilder.build() writes markdown file with all required sections', a
 
   // Cleanup
   fs.rmSync(fullSelection.outputDir, { recursive: true });
+});
+
+test('RunbookPicker resolves configs from the install root, not cwd', async () => {
+  const picker = new RunbookPicker();
+  const original = process.cwd();
+  process.chdir(tmpdir());
+  try {
+    const profiles = await picker.listProfiles();
+    expect(profiles.length).toBeGreaterThan(0);
+    const withInfra = profiles.find(p => p.spec?.infra && p.spec?.environment);
+    const infra = await picker.loadInfraProfile(withInfra.spec.infra);
+    const environment = await picker.loadEnvironment(withInfra.spec.environment);
+    expect(infra.kind).toBe('InfraProfile');
+    expect(environment.kind).toBe('Environment');
+    expect((await picker.listUsecases(infra)).length).toBeGreaterThan(0);
+  } finally {
+    process.chdir(original);
+  }
 });

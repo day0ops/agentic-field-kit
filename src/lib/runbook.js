@@ -3,9 +3,12 @@ import inquirer from 'inquirer';
 import chalk from 'chalk';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
 import { glob } from 'glob';
 import { Prompts } from './prompts.js';
+
+const PROJECT_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function _choiceName(label) {
   return '  ' + label;
@@ -124,11 +127,11 @@ export class RunbookPicker {
   }
 
   async listProfiles() {
-    const files = await glob('config/profiles/*.yaml');
+    const files = await glob('config/profiles/*.yaml', { cwd: PROJECT_ROOT });
     const loaded = await Promise.all(
       files.map(async f => {
         try {
-          return yamlLoad(await fs.promises.readFile(f, 'utf8'));
+          return yamlLoad(await fs.promises.readFile(path.join(PROJECT_ROOT, f), 'utf8'));
         } catch {
           return null;
         }
@@ -138,22 +141,22 @@ export class RunbookPicker {
   }
 
   async loadInfraProfile(name) {
-    const filePath = `config/infra/${name}.yaml`;
+    const filePath = path.join(PROJECT_ROOT, 'config/infra', `${name}.yaml`);
     return yamlLoad(await fs.promises.readFile(filePath, 'utf8'));
   }
 
   async loadEnvironment(name) {
-    const filePath = `config/environments/${name}.yaml`;
+    const filePath = path.join(PROJECT_ROOT, 'config/environments', `${name}.yaml`);
     return yamlLoad(await fs.promises.readFile(filePath, 'utf8'));
   }
 
   async listUsecases(infraProfile) {
-    const files = await glob('config/usecases/**/*.yaml');
+    const files = await glob('config/usecases/**/*.yaml', { cwd: PROJECT_ROOT });
     const clusterNames = (infraProfile.spec.clusters || []).map(c => c.name);
     const loaded = await Promise.all(
       files.map(async f => {
         try {
-          const data = yamlLoad(await fs.promises.readFile(f, 'utf8'));
+          const data = yamlLoad(await fs.promises.readFile(path.join(PROJECT_ROOT, f), 'utf8'));
           if (data) {
             // Derive category from path: config/usecases/<scope>/<category>/...
             const parts = f.split('/');
