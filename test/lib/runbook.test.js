@@ -82,8 +82,16 @@ const mockUsecase = {
   spec: {
     diagram: 'sequenceDiagram\n  Client->>AGW: request\n  AGW->>KC: token check',
     features: [
-      { name: 'mcp-server', description: 'Deploy MCP server', config: { namespace: 'mcp' } },
-      { name: 'mcp-auth', description: 'Enforce auth', config: {} },
+      {
+        name: 'mcp-server',
+        description: 'Deploy MCP server',
+        config: { namespace: 'mcp', image: 'mcp-image:1' },
+      },
+      {
+        name: 'env-secret',
+        description: 'Enforce auth',
+        config: { secretName: 's', namespace: 'mcp', envVar: 'MCP_AUTH_SECRET' },
+      },
     ],
     tests: [{ name: 'auth-enforced', description: 'Verify unauthenticated request is rejected' }],
   },

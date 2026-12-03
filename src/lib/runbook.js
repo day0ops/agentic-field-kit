@@ -304,7 +304,11 @@ export class RunbookBuilder {
     let cleanupIndex = 1;
     const cleanupSections = [];
 
-    const usecaseCleanup = usecaseAdapter.generateCleanupSections(9, this.selection, cleanupIndex);
+    const usecaseCleanup = await usecaseAdapter.generateCleanupSections(
+      9,
+      this.selection,
+      cleanupIndex
+    );
     cleanupSections.push(...usecaseCleanup);
     cleanupIndex += usecaseCleanup.length;
 

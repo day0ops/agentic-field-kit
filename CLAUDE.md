@@ -130,6 +130,8 @@ Each addon's `runbook.js` sidecar (next to `index.js`) hand-reconstructs its ins
 
 A feature that reads a `process.env` var must also override `envVars()` (from the `Feature` base class) returning `{name, required, description}` entries, resolving config-driven names such as `clientSecretEnvVar` or `envVar` from the instance. The runbook collects these per selected usecase via `FeatureManager.envVars(name, config)` for its env var table and copy-paste export block, so a missing override means the runbook silently omits the credential. Update this file and `docs/reference.md` in the same change.
 
+The runbook renders a usecase's feature steps by running each feature in capture mode (`FeatureManager.capture()` / `captureCleanup()`), which records what `deploy()` / `cleanup()` would do without touching a cluster or registry. A feature therefore stays runbook-ready as long as it applies manifests through `applyResource()`/`applyYaml()` and runs commands through `CommandRunner`, never `execSync`. In dry run (`this.dryRun`) it must not read cluster state (emit a placeholder via `recordBackendLookup()` style helpers instead) and must show secrets read from env vars as `<set VAR>`, never their value. A feature whose `deploy()` cannot run without a cluster can instead expose a static `buildRunbook(config, options)` and be listed in `FEATURE_BUILDERS` in `src/lib/runbook-adapters/usecase.js`.
+
 ### Adding a new use case
 
 Create `config/usecases/<single-cluster|multi-cluster>/<category>/<use-case-name>/spec.yaml` with:

@@ -53,35 +53,58 @@ const baseUsecase = {
 
 const options = { env: null };
 
-test('UseCaseAdapter._renderDeploy targets the application manifest at the cluster(s) named in requires.applications', () => {
+test('UseCaseAdapter._renderDeploy prepares the namespace and applies the application on the cluster(s) named in requires.applications', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
-    spec: { requires: { applications: [{ name: 'bookinfo', clusters: [{ name: 'west' }] }] } },
+    spec: {
+      requires: {
+        applications: [{ name: 'bookinfo', namespace: 'bookinfo', clusters: [{ name: 'west' }] }],
+      },
+    },
   };
-  const md = adapter._renderDeploy(usecase, options);
+  const md = await adapter._renderDeploy(usecase, options);
   expect(md).toContain("kubectl apply --context $WEST_CONTEXT -f - <<'EOF'");
+  expect(md).toContain(
+    'kubectl label namespace bookinfo --context $WEST_CONTEXT istio.io/dataplane-mode=ambient'
+  );
 });
 
-test('UseCaseAdapter._renderDeploy renders feature steps without a heading for tests or cleanup', () => {
+test('UseCaseAdapter._renderDeploy renders feature steps as runnable kubectl apply commands', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
     spec: {
       features: [
-        { name: 'mcp-server', description: 'Deploy MCP server', config: { namespace: 'mcp' } },
+        {
+          name: 'env-secret',
+          description: 'Create the secret',
+          config: { secretName: 's', namespace: 'n', envVar: 'MY_SECRET' },
+        },
       ],
     },
   };
-  const md = adapter._renderDeploy(usecase, options);
+  const md = await adapter._renderDeploy(usecase, options);
   expect(md).toContain('<div class="test-card">');
   expect(md).toContain('<div class="test-section-label">Steps</div>');
-  expect(md).toContain('Deploy MCP server');
+  expect(md).toContain('Create the secret');
+  expect(md).toContain('kubectl apply -f - <<EOF');
+  expect(md).toContain('password: "${MY_SECRET}"');
+  expect(md).not.toContain('```yaml');
   expect(md).not.toContain('#### Cleanup');
-  expect(md).not.toContain('Expect:');
 });
 
-test('UseCaseAdapter._renderDeploy resolves {{env.domains.*}} templates to $ENV_VAR refs in an unquoted heredoc for registered features', () => {
+test('UseCaseAdapter._renderDeploy fails loudly when a feature cannot be rendered', async () => {
+  const usecase = {
+    metadata: { name: 'my-usecase' },
+    spec: { features: [{ name: 'no-such-feature', config: {} }] },
+  };
+  await expect(new UseCaseAdapter()._renderDeploy(usecase, options)).rejects.toThrow(
+    "could not render feature 'no-such-feature'"
+  );
+});
+
+test('UseCaseAdapter._renderDeploy resolves {{env.domains.*}} templates to shell substitutions in an unquoted heredoc', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
@@ -106,34 +129,34 @@ test('UseCaseAdapter._renderDeploy resolves {{env.domains.*}} templates to $ENV_
       ],
     },
   };
-  const md = adapter._renderDeploy(usecase, { env: null });
+  const md = await adapter._renderDeploy(usecase, { env: null });
   expect(md).toContain('<<EOF');
   expect(md).not.toContain("<<'EOF'");
-  expect(md).toContain('$AGENTGATEWAY_HOSTNAME');
+  expect(md).toContain('${AGENTGATEWAY_HOSTNAME}');
   expect(md).not.toContain('{{env.');
 });
 
-test('UseCaseAdapter._renderDeploy resolves {{env.*}} templates for features without a registered builder (plain yaml block)', () => {
-  const adapter = new UseCaseAdapter();
+test('UseCaseAdapter._renderDeploy substitutes templated values inside longer strings', async () => {
   const usecase = {
     metadata: { name: 'my-usecase' },
     spec: {
       features: [
         {
-          name: 'some-custom-feature',
+          name: 'ingress-httproute',
           config: {
-            keycloakHostname: '{{env.domains.core.keycloak}}',
-            registryUrl: '{{env.agentregistry.scheme}}://{{env.domains.core.agentregistryUi}}',
+            routeName: 'r',
+            gatewayName: 'g',
+            namespace: 'ns',
+            hostname: 'api.{{env.domains.core.keycloak}}',
+            rules: [{ backendRefs: [{ name: 'b' }] }],
           },
         },
       ],
     },
   };
-  const env = { spec: { agentregistry: { scheme: 'https' } } };
-  const md = adapter._renderDeploy(usecase, { env });
+  const md = await new UseCaseAdapter()._renderDeploy(usecase, { env: null });
   expect(md).not.toContain('{{env.');
-  expect(md).toContain('$KEYCLOAK_HOSTNAME');
-  expect(md).toContain('https://$AGENTREGISTRY_HOSTNAME');
+  expect(md).toContain('"api.${KEYCLOAK_HOSTNAME}"');
 });
 
 test('UseCaseAdapter._renderSingleTest wraps the test in a labeled test-card with Goal/Run/Expect', () => {
@@ -198,7 +221,7 @@ test('UseCaseAdapter._renderSingleTest includes the leading note before the test
   expect(md.indexOf('_Some shared note._')).toBeLessThan(md.indexOf('<div class="test-card">'));
 });
 
-test('UseCaseAdapter._renderCleanupSteps deletes features in reverse order via a simple one-liner (not a full manifest)', () => {
+test('UseCaseAdapter._renderCleanupSteps reverses features in reverse order with the commands the feature itself runs', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
@@ -213,41 +236,40 @@ test('UseCaseAdapter._renderCleanupSteps deletes features in reverse order via a
       ],
     },
   };
-  const md = adapter._renderCleanupSteps(usecase, options);
+  const md = await adapter._renderCleanupSteps(usecase, options);
   expect(md).toContain('#### Delete Features');
   expect(md).toContain('<div class="test-card">');
   expect(md).toContain('**Route traffic**');
   expect(md).toContain(
-    'kubectl delete --context $WEST_CONTEXT httproute mcp-hub-route -n agentgateway-proxy --ignore-not-found=true'
+    'kubectl --context $WEST_CONTEXT delete httproute mcp-hub-route -n agentgateway-proxy --ignore-not-found=true'
   );
-  expect(md).not.toContain('-f - <<');
   expect(md).not.toContain('apiVersion:');
 });
 
-test('UseCaseAdapter._renderCleanupSteps deletes prerequisite applications using the same manifest as deploy', () => {
+test('UseCaseAdapter._renderCleanupSteps deletes prerequisite applications using the same manifest as deploy', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
     spec: { requires: { applications: [{ name: 'bookinfo' }] } },
   };
-  const md = adapter._renderCleanupSteps(usecase, options);
+  const md = await adapter._renderCleanupSteps(usecase, options);
   expect(md).toContain('#### Delete Prerequisite Applications');
   expect(md).toContain("kubectl delete --ignore-not-found=true -f - <<'EOF'");
 });
 
-test('UseCaseAdapter._renderCleanupSteps targets the application manifest deletion at the cluster(s) named in requires.applications', () => {
+test('UseCaseAdapter._renderCleanupSteps targets the application manifest deletion at the cluster(s) named in requires.applications', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
     spec: { requires: { applications: [{ name: 'bookinfo', clusters: [{ name: 'west' }] }] } },
   };
-  const md = adapter._renderCleanupSteps(usecase, options);
+  const md = await adapter._renderCleanupSteps(usecase, options);
   expect(md).toContain(
     "kubectl delete --context $WEST_CONTEXT --ignore-not-found=true -f - <<'EOF'"
   );
 });
 
-test('UseCaseAdapter._renderCleanupSteps deletes just the namespace when the application pins one (matches UseCaseManager.cleanup)', () => {
+test('UseCaseAdapter._renderCleanupSteps deletes just the namespace when the application pins one (matches UseCaseManager.cleanup)', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
@@ -259,7 +281,7 @@ test('UseCaseAdapter._renderCleanupSteps deletes just the namespace when the app
       },
     },
   };
-  const md = adapter._renderCleanupSteps(usecase, options);
+  const md = await adapter._renderCleanupSteps(usecase, options);
   expect(md).toContain(
     'kubectl delete --context $WEST_CONTEXT namespace mcp-backend --ignore-not-found=true'
   );
@@ -267,24 +289,23 @@ test('UseCaseAdapter._renderCleanupSteps deletes just the namespace when the app
   expect(md).not.toContain('<<');
 });
 
-test('UseCaseAdapter._renderCleanupSteps notes when a feature has no generated manifest to reverse', () => {
-  const adapter = new UseCaseAdapter();
+test('UseCaseAdapter._renderCleanupSteps fails loudly when a feature cannot be rendered', async () => {
   const usecase = {
     metadata: { name: 'my-usecase' },
     spec: { features: [{ name: 'some-unbuildable-feature', config: {} }] },
   };
-  const md = adapter._renderCleanupSteps(usecase, options);
-  expect(md).toContain('No generated manifest for this feature');
+  await expect(new UseCaseAdapter()._renderCleanupSteps(usecase, options)).rejects.toThrow(
+    "could not render feature 'some-unbuildable-feature'"
+  );
 });
 
-test('UseCaseAdapter._renderRunStep falls back to yamlDump for unknown actions', () => {
+test('UseCaseAdapter._renderRunStep rejects unknown actions instead of dumping them', () => {
   const adapter = new UseCaseAdapter();
-  const md = adapter._renderRunStep({ action: 'mystery-action', foo: 'bar' }, {}, baseUsecase, {
-    sentRequestExplained: false,
-  });
-  expect(md).toContain('```yaml');
-  expect(md).toContain('action: mystery-action');
-  expect(md).toContain('foo: bar');
+  expect(() =>
+    adapter._renderRunStep({ action: 'mystery-action', foo: 'bar' }, {}, baseUsecase, {
+      sentRequestExplained: false,
+    })
+  ).toThrow("no renderer for test step action 'mystery-action'");
 });
 
 test('UseCaseAdapter._renderExpectBullets returns empty string for steps with no assertion', () => {
@@ -369,21 +390,21 @@ test('UseCaseAdapter.generate handles a usecase with no tests (just the Deploy s
   expect(md).not.toContain('Lab 7.2');
 });
 
-test('UseCaseAdapter.generateCleanupSections produces one heading per usecase at the given startIndex', () => {
+test('UseCaseAdapter.generateCleanupSections produces one heading per usecase at the given startIndex', async () => {
   const adapter = new UseCaseAdapter();
   const usecase = {
     metadata: { name: 'my-usecase' },
     spec: { features: [{ name: 'ingress-httproute', config: {}, clusters: [{ name: 'west' }] }] },
   };
-  const sections = adapter.generateCleanupSections(8, { usecases: [usecase] }, 1);
+  const sections = await adapter.generateCleanupSections(8, { usecases: [usecase] }, 1);
   expect(sections).toHaveLength(1);
   expect(sections[0]).toContain('### Lab 8.1 — My Usecase Cleanup');
   expect(sections[0]).not.toContain('bun run src/cli.js usecase clean');
 });
 
-test('UseCaseAdapter.generateCleanupSections returns an empty array when no usecases selected', () => {
+test('UseCaseAdapter.generateCleanupSections returns an empty array when no usecases selected', async () => {
   const adapter = new UseCaseAdapter();
-  const sections = adapter.generateCleanupSections(8, { usecases: [] }, 1);
+  const sections = await adapter.generateCleanupSections(8, { usecases: [] }, 1);
   expect(sections).toEqual([]);
 });
 
@@ -424,7 +445,13 @@ test('UseCaseAdapter formats env vars, paths and URLs in step and goal prose as 
   const usecase = {
     metadata: { name: 'x' },
     spec: {
-      features: [{ name: 'mcp-server', description: 'Route /openai to https://api.openai.com/v1' }],
+      features: [
+        {
+          name: 'mcp-server',
+          config: { image: 'x', namespace: 'n' },
+          description: 'Route /openai to https://api.openai.com/v1',
+        },
+      ],
       tests: [
         {
           name: 't',
@@ -437,4 +464,85 @@ test('UseCaseAdapter formats env vars, paths and URLs in step and goal prose as 
   const md = await new UseCaseAdapter().generate(8, { usecases: [usecase] });
   expect(md).toContain('**Route `/openai` to `https://api.openai.com/v1`**');
   expect(md).toContain('Requires `OPENAI_API_KEY` and hits `/openai/chat`');
+});
+
+test('UseCaseAdapter._renderDeploy runs a feature on each named cluster, with the cluster context on its commands', async () => {
+  const usecase = {
+    metadata: { name: 'x' },
+    spec: {
+      features: [{ name: 'namespace', config: { namespace: 'ns1' }, clusters: [{ name: 'east' }] }],
+    },
+  };
+  const md = await new UseCaseAdapter()._renderDeploy(usecase, options);
+  expect(md).toContain('Apply on **east** cluster:');
+  expect(md).toContain('kubectl --context $EAST_CONTEXT label namespace ns1');
+  expect(md).not.toContain('kubectl  ');
+});
+
+test('UseCaseAdapter._renderDeploy resolves AgentRegistry backends with a shell lookup before the policy that uses them', async () => {
+  const usecase = {
+    metadata: { name: 'x' },
+    spec: {
+      features: [
+        {
+          name: 'mcp-tool-policy',
+          config: {
+            policyName: 'p',
+            namespace: 'n',
+            mcpServerName: 'order-db',
+            matchExpressions: ['true'],
+          },
+        },
+      ],
+    },
+  };
+  const md = await new UseCaseAdapter()._renderDeploy(usecase, options);
+  const lookup = md.indexOf('export ORDER_DB_BACKEND=$(kubectl get enterpriseagentgatewaybackend');
+  expect(lookup).toBeGreaterThan(-1);
+  expect(lookup).toBeLessThan(md.indexOf('name: "${ORDER_DB_BACKEND}"'));
+});
+
+test('UseCaseAdapter._renderDeploy applies arctl manifests from stdin after a single login', async () => {
+  const feature = {
+    name: 'agentregistry-catalog',
+    config: {
+      serverName: 'a',
+      url: 'http://a.svc:80/mcp',
+      arctl: {
+        registryUrl: 'https://registry.example.com',
+        oidcIssuerUrl: 'https://idp.example.com/realms/r',
+      },
+    },
+  };
+  const usecase = {
+    metadata: { name: 'x' },
+    spec: { features: [feature, { ...feature, config: { ...feature.config, serverName: 'b' } }] },
+  };
+  const md = await new UseCaseAdapter()._renderDeploy(usecase, options);
+  expect(md.match(/arctl user login/g)).toHaveLength(1);
+  expect(md).toContain('arctl apply --registry-url https://registry.example.com -f - <<');
+});
+
+test('UseCaseAdapter._renderCleanupSteps reverses arctl features without the output redirection plumbing', async () => {
+  const usecase = {
+    metadata: { name: 'x' },
+    spec: {
+      features: [
+        {
+          name: 'agentregistry-catalog',
+          config: {
+            serverName: 'a',
+            url: 'http://a.svc:80/mcp',
+            arctl: {
+              registryUrl: 'https://registry.example.com',
+              oidcIssuerUrl: 'https://idp.example.com/realms/r',
+            },
+          },
+        },
+      ],
+    },
+  };
+  const md = await new UseCaseAdapter()._renderCleanupSteps(usecase, options);
+  expect(md).toContain('arctl delete mcp a --registry-url https://registry.example.com');
+  expect(md).not.toMatch(/arctl-out|2> "/);
 });

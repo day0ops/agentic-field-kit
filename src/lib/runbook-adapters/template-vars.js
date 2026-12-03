@@ -59,12 +59,15 @@ const INFRA_FIELDS = {
 const INFRA_TOKEN =
   /\{\{\s*infra\.clusters\.([\w-]+)\.((?:network|storage)\.\w+)(?:\[\d+\])?\s*\}\}/g;
 
+const SHELL_REF = name => '$' + name;
+const PLACEHOLDER_REF = name => `<set ${name}>`;
+
 const _infraVarName = (cluster, field) =>
   `${cluster.toUpperCase().replace(/-/g, '_')}_${INFRA_FIELDS[field].varSuffix}`;
 
 // Infra state only exists after provisioning, so the runbook references shell variables that
 // the provisioning lab fills from terraform outputs instead.
-function _infraPlaceholders() {
+function _infraPlaceholders(ref) {
   const clusters = new Proxy(
     {},
     {
@@ -74,8 +77,8 @@ function _infraPlaceholders() {
         for (const [field, { asList }] of Object.entries(INFRA_FIELDS)) {
           const [section, key] = field.split('.');
           tree[section] ??= {};
-          const ref = `$${_infraVarName(cluster, field)}`;
-          tree[section][key] = asList ? [ref] : ref;
+          const value = ref(_infraVarName(cluster, field));
+          tree[section][key] = asList ? [value] : value;
         }
         return tree;
       },
@@ -106,12 +109,21 @@ export function referencedInfraOutputs(selection) {
  * with a known exported env var resolve to a "$VAR" reference instead of the literal
  * value, so the generated runbook is portable across environments.
  */
-export function resolveRunbookTemplates(obj, { env, clusterName } = {}) {
+export function resolveRunbookTemplates(obj, { env, clusterName, ref = SHELL_REF } = {}) {
   if (!obj) return obj;
   const context = TemplateResolver.buildContext({ name: clusterName || '' }, env);
-  context.env = _applyVarOverrides(context.env);
-  context.infra = _infraPlaceholders();
+  context.env = _applyVarOverrides(context.env, ref);
+  context.infra = _infraPlaceholders(ref);
   return TemplateResolver.resolveValues(obj, context);
+}
+
+/**
+ * Same as resolveRunbookTemplates, but references render as `<set VAR>` placeholders, which
+ * the manifest renderer (manifestBlock) turns into shell substitution only where a manifest
+ * is applied. Use this for feature config that a feature turns into manifests or commands.
+ */
+export function resolveRunbookTemplatesForCapture(obj, { env, clusterName } = {}) {
+  return resolveRunbookTemplates(obj, { env, clusterName, ref: PLACEHOLDER_REF });
 }
 
 /**
@@ -129,7 +141,7 @@ export function resolveRunbookTemplatesLiteral(obj, { env, clusterName } = {}) {
 // Force each known path to its "$VAR" reference, creating intermediate objects as needed —
 // applies regardless of whether the loaded environment actually has that section, so the
 // override always wins over a real value.
-function _applyVarOverrides(envSpec) {
+function _applyVarOverrides(envSpec, ref) {
   const result = envSpec ? JSON.parse(JSON.stringify(envSpec)) : {};
   for (const [path, varName] of Object.entries(ENV_VAR_PATHS)) {
     const parts = path.split('.');
@@ -141,7 +153,7 @@ function _applyVarOverrides(envSpec) {
       }
       node = node[part];
     }
-    node[last] = `$${varName}`;
+    node[last] = ref(varName);
   }
   return result;
 }
