@@ -57,7 +57,12 @@ export class EntraOboPolicyFeature extends Feature {
     this.tenantId = config.tenantId;
     this.clientId = config.clientId;
     this.clientSecretEnvVar = config.clientSecretEnvVar || null;
-    this.clientSecret = this.clientSecretEnvVar ? process.env[this.clientSecretEnvVar] : undefined;
+    // Dry runs (runbook capture) show a placeholder, never the real secret value.
+    this.clientSecret = this.clientSecretEnvVar
+      ? this.dryRun
+        ? `<set ${this.clientSecretEnvVar}>`
+        : process.env[this.clientSecretEnvVar]
+      : undefined;
     this.clientSecretName = `${config.policyName}-entra-obo-client`;
     this.clientSecretKey = 'clientSecret';
     this.scope = config.scope;

@@ -23,7 +23,12 @@ export class EnvSecretFeature extends Feature {
     this.secretName = config.secretName;
     this.key = config.key || 'password';
     this.envVar = config.envVar;
-    this.value = this.envVar ? process.env[this.envVar] || '' : '';
+    // Dry runs (runbook capture) show a placeholder, never the real secret value.
+    this.value = this.envVar
+      ? this.dryRun
+        ? `<set ${this.envVar}>`
+        : process.env[this.envVar] || ''
+      : '';
   }
 
   envVars() {

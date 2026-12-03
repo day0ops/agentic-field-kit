@@ -80,6 +80,8 @@ export class PiiGuardrailPolicyFeature extends Feature {
    * generated scheme, not something either feature controls.
    */
   async discoverBackendName(context) {
+    if (this.dryRun)
+      return this.recordBackendLookup(this.mcpServerName, this.backendDiscoveryNamespace);
     const contextFlag = context ? `--context=${context}` : '';
     const result = await CommandRunner.exec(
       `kubectl ${contextFlag} get enterpriseagentgatewaybackend -n ${this.backendDiscoveryNamespace} ` +

@@ -107,6 +107,7 @@ export class McpCodemodeRouteFeature extends Feature {
       action: 'Require',
       matchExpressions: ["mcp.methodName == 'tools/list'"],
       clusterContexts: this.clusterContexts,
+      dryRun: this.dryRun,
     });
   }
 
@@ -150,6 +151,7 @@ export class McpCodemodeRouteFeature extends Feature {
     const toolPolicy = this.buildToolPolicyFeature();
     toolPolicy.validate();
     await toolPolicy.deploy();
+    if (this.dryRun) this._dryRunOps.push(...toolPolicy._dryRunOps);
     this.log(
       `codeMode route for MCP server '${this.serverName}' applied at ${this.pathPrefix} (entMcp, codeMode enabled, restricted to tools/list)`,
       'success'

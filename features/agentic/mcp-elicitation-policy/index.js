@@ -71,9 +71,14 @@ export class McpElicitationPolicyFeature extends Feature {
     this.namespace = this.backendDiscoveryNamespace;
     this.clientId = config.clientId;
     this.clientSecretEnvVar = config.clientSecretEnvVar || null;
+    // Dry runs (runbook capture) show a placeholder, never the real secret value.
     this.clientSecret =
       config.clientSecret ||
-      (this.clientSecretEnvVar ? process.env[this.clientSecretEnvVar] : undefined);
+      (this.clientSecretEnvVar
+        ? this.dryRun
+          ? `<set ${this.clientSecretEnvVar}>`
+          : process.env[this.clientSecretEnvVar]
+        : undefined);
     this.clientSecretName = `${config.policyName}-oauth-client`;
     this.clientSecretKey = 'clientSecret';
     this.redirectUri = config.redirectUri;
@@ -122,6 +127,8 @@ export class McpElicitationPolicyFeature extends Feature {
    * discoverBackendName doc comment for the full story).
    */
   async discoverBackendName(context) {
+    if (this.dryRun)
+      return this.recordBackendLookup(this.mcpServerName, this.backendDiscoveryNamespace);
     const contextFlag = context ? `--context=${context}` : '';
     const result = await CommandRunner.exec(
       `kubectl ${contextFlag} get enterpriseagentgatewaybackend -n ${this.backendDiscoveryNamespace} ` +

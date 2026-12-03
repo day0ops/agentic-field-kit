@@ -294,6 +294,7 @@ export class TokenExchangePolicyFeature extends Feature {
    * Without this filter, discovery finds 2 matches for every server and throws.
    */
   async discoverBackendName(serverName, context) {
+    if (this.dryRun) return this.recordBackendLookup(serverName, this.backendDiscoveryNamespace);
     const contextFlag = context ? `--context=${context}` : '';
     const result = await CommandRunner.exec(
       `kubectl ${contextFlag} get enterpriseagentgatewaybackend -n ${this.backendDiscoveryNamespace} ` +
