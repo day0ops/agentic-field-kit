@@ -19,6 +19,13 @@ export class InfraAdapter {
         required: true,
       });
     }
+    if (provider === 'gke') {
+      vars.push({
+        name: 'GCP_PROJECT',
+        description: 'GCP project the clusters run in',
+        required: true,
+      });
+    }
     return vars;
   }
 
@@ -103,7 +110,7 @@ Verify access:
 aws sts get-caller-identity --region ${region}
 \`\`\``;
     } else if (isGke) {
-      const project = environment.spec.gcp?.project || '<your-gcp-project>';
+      const project = '$GCP_PROJECT';
       authSection = `### GCP Credentials
 
 \`\`\`bash
