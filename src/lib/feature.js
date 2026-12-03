@@ -74,6 +74,17 @@ export class Feature {
   }
 
   /**
+   * Env vars this feature reads at deploy time, surfaced in the runbook's env var table
+   * and copy-paste export block. Subclasses that read process.env override this, resolving
+   * config-driven names (e.g. clientSecretEnvVar) from the constructed instance. A feature
+   * that starts reading a new env var must override this in the same change.
+   * @returns {Array<{name: string, required: boolean, description: string}>}
+   */
+  envVars() {
+    return [];
+  }
+
+  /**
    * Get the path to this feature's directory
    */
   getFeaturePath() {
@@ -319,6 +330,24 @@ export class FeatureManager {
    */
   static get(name) {
     return this.features.get(name);
+  }
+
+  /**
+   * Env vars a registered feature reads when deployed with the given config.
+   * @param {string} name - Feature name
+   * @param {Object} [config] - Feature config, as it appears in a usecase step
+   * @returns {Array<{name: string, required: boolean, description: string}>} [] if unregistered
+   */
+  static envVars(name, config = {}) {
+    const FeatureClass = this.get(name);
+    if (!FeatureClass) return [];
+    const isAddon = FeatureClass.prototype instanceof AddonFeature;
+    const feature = new FeatureClass(name, {
+      ...(isAddon ? {} : { namespace: this.defaultNamespace }),
+      ...config,
+      dryRun: true,
+    });
+    return feature.envVars();
   }
 
   /**

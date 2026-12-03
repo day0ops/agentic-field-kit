@@ -63,6 +63,18 @@ export class EntraOboPolicyFeature extends Feature {
     this.scope = config.scope;
   }
 
+  envVars() {
+    return this.clientSecretEnvVar
+      ? [
+          {
+            name: this.clientSecretEnvVar,
+            required: true,
+            description: `Entra client secret for policy \`${this.policyName}\``,
+          },
+        ]
+      : [];
+  }
+
   validate() {
     if (!this.policyName) throw new Error('entra-obo-policy: policyName is required');
     if (!this.namespace) throw new Error('entra-obo-policy: namespace is required');

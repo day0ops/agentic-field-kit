@@ -50,6 +50,21 @@ Full reference for the `agentic` CLI, Makefile targets, built-in profiles, envir
 | `CARRIER_PORTAL_REALM_DEFAULT_PASSWORD` | Yes (when 'carrier-portal' realm configured)           | carrier-portal demo user bootstrap password                 |
 | `GRAFANA_ADMIN_USERNAME`                | Yes (telemetry addon, full mode)                       | Grafana admin login username                                |
 | `GRAFANA_ADMIN_PASSWORD`                | Yes (telemetry addon, full mode)                       | Grafana admin login password                                |
+| `OPENAI_API_KEY`                        | Yes (providers feature, openai)                        | OpenAI API key                                              |
+| `ANTHROPIC_API_KEY`                     | Yes (providers feature, anthropic)                     | Anthropic API key                                           |
+| `GEMINI_API_KEY`                        | Yes (providers feature, gemini)                        | Gemini API key                                              |
+| `AZURE_OPENAI_API_KEY`                  | Yes (providers feature, azure-openai)                  | Azure OpenAI API key                                        |
+| `AZURE_OPENAI_ENDPOINT`                 | Yes (azure-openai without `endpoint`)                  | Azure OpenAI endpoint URL                                   |
+| `AWS_BEDROCK_API_KEY`                   | Yes (providers feature, bedrock default auth)          | AWS Bedrock API key                                         |
+| `AWS_ACCESS_KEY_ID`                     | Yes (bedrock `authMode: credentials`)                  | AWS access key ID for Bedrock                               |
+| `AWS_SECRET_ACCESS_KEY`                 | Yes (bedrock `authMode: credentials`)                  | AWS secret access key for Bedrock                           |
+| `AWS_SESSION_TOKEN`                     | No                                                     | AWS session token for temporary Bedrock credentials         |
+| `GOOGLE_APPLICATION_CREDENTIALS`        | Yes (providers feature, vertex-ai)                     | GCP bearer token for Vertex AI                              |
+| `GCP_PROJECT`                           | Yes (vertex-ai without `projectId`)                    | GCP project ID for Vertex AI                                |
+| `GCP_LOCATION`                          | No (default: us-central1)                              | GCP region for Vertex AI                                    |
+| `BRAND_REGISTRY_API_KEY`                | Yes (agora-demo-eks)                                   | brand-registry mock service API key and EgressPolicy secret |
+| `ENTRA_CHAT_CLIENT_SECRET`              | Yes (sre-incident-response-demo)                       | Entra client secret for the chat app registration           |
+| `ENTRA_GATEWAY_CLIENT_SECRET`           | Yes (sre-incident-response-demo)                       | Entra client secret for the agent gateway app registration  |
 
 ## Project Structure
 

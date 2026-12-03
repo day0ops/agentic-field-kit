@@ -26,6 +26,18 @@ export class EnvSecretFeature extends Feature {
     this.value = this.envVar ? process.env[this.envVar] || '' : '';
   }
 
+  envVars() {
+    return this.envVar
+      ? [
+          {
+            name: this.envVar,
+            required: true,
+            description: `Value for Secret \`${this.secretName}\` (key \`${this.key}\`)`,
+          },
+        ]
+      : [];
+  }
+
   validate() {
     if (!this.secretName) throw new Error('env-secret: secretName is required');
     if (!this.namespace) throw new Error('env-secret: namespace is required');

@@ -82,6 +82,18 @@ export class McpElicitationPolicyFeature extends Feature {
     this.scopes = config.scopes || ['openid', 'profile'];
   }
 
+  envVars() {
+    return this.clientSecretEnvVar
+      ? [
+          {
+            name: this.clientSecretEnvVar,
+            required: !this.config.clientSecret,
+            description: `OAuth client secret for policy \`${this.policyName}\``,
+          },
+        ]
+      : [];
+  }
+
   validate() {
     if (!this.policyName) throw new Error('mcp-elicitation-policy: policyName is required');
     if (!this.mcpServerName && !this.staticBackendName)
