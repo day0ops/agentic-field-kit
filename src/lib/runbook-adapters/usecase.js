@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url';
 import { dump as yamlDump } from 'js-yaml';
 import { AgentgatewayBackendFeature } from '../../../features/traffic-management/agentgateway-backend/index.js';
 import { IngressHttpRouteFeature } from '../../../features/traffic-management/ingress-httproute/index.js';
+import { FeatureManager } from '../feature.js';
+import '../../../features/index.js';
 import { UseCaseTestRunner } from '../usecase-tests.js';
 import { resolveRunbookTemplates, resolveRunbookTemplatesLiteral } from './template-vars.js';
 
@@ -16,8 +18,22 @@ const FEATURE_BUILDERS = {
 };
 
 export class UseCaseAdapter {
-  envVars(_selection) {
-    return [];
+  /** Env vars the selected usecases' features read, via each Feature's envVars(). */
+  envVars(selection) {
+    const options = _runbookOptions(selection);
+    const byName = new Map();
+    for (const usecase of selection.usecases || []) {
+      for (const feature of usecase.spec?.features || []) {
+        const config = resolveRunbookTemplatesLiteral(feature.config || {}, { env: options.env });
+        for (const v of FeatureManager.envVars(feature.name, config)) {
+          // Required wins when any usecase requires the var.
+          if (!byName.has(v.name) || (v.required && !byName.get(v.name).required)) {
+            byName.set(v.name, v);
+          }
+        }
+      }
+    }
+    return [...byName.values()];
   }
   envExports(_selection) {
     return [];

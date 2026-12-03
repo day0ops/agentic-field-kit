@@ -392,3 +392,30 @@ test('UseCaseAdapter.generate returns empty string when no usecases selected', a
   const md = await adapter.generate(7, { usecases: [] });
   expect(md).toBe('');
 });
+
+test('UseCaseAdapter.envVars collects vars declared by each usecase feature, deduplicated', () => {
+  const usecase = {
+    metadata: { name: 'x' },
+    spec: {
+      features: [
+        { name: 'env-secret', config: { secretName: 'a', namespace: 'n', envVar: 'MY_SECRET' } },
+        { name: 'env-secret', config: { secretName: 'b', namespace: 'n', envVar: 'MY_SECRET' } },
+        {
+          name: 'entra-obo-policy',
+          config: {
+            policyName: 'p',
+            namespace: 'n',
+            staticBackendName: 'b',
+            tenantId: 't',
+            clientId: 'c',
+            clientSecretEnvVar: 'MY_ENTRA_SECRET',
+            scope: 's',
+          },
+        },
+        { name: 'providers', config: { providers: [{ name: 'openai' }] } },
+      ],
+    },
+  };
+  const names = new UseCaseAdapter().envVars({ usecases: [usecase] }).map(v => v.name);
+  expect(names.sort()).toEqual(['MY_ENTRA_SECRET', 'MY_SECRET', 'OPENAI_API_KEY']);
+});

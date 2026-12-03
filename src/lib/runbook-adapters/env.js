@@ -66,9 +66,30 @@ export class EnvAdapter {
       })
       .join('\n\n');
 
-    const exportLines = consolidatedExports
-      .map(e => `${e.comment ? `# ${e.comment}\n` : ''}export ${e.name}="${e.value}"`)
-      .join('\n');
+    // Optional credentials stay commented out so pasting doesn't blank a value already set.
+    const isRequired = v => v.required === true || v.required === 'true';
+    const computedNames = new Set(consolidatedExports.map(e => e.name));
+    const credentials = consolidatedVars.filter(v => !computedNames.has(v.name));
+    const required = credentials.filter(isRequired);
+    const optional = credentials.filter(v => !isRequired(v));
+    const credentialLines = [
+      ...(required.length ? ['# Credentials', ...required.map(v => `export ${v.name}=""`)] : []),
+      ...(optional.length
+        ? [
+            ...(required.length ? [''] : []),
+            '# Optional credentials',
+            ...optional.map(v => `# export ${v.name}=""`),
+          ]
+        : []),
+    ];
+    const computedLines = consolidatedExports.map(
+      e => `${e.comment ? `# ${e.comment}\n` : ''}export ${e.name}="${e.value}"`
+    );
+    const exportLines = [
+      ...credentialLines,
+      ...(credentialLines.length && computedLines.length ? [''] : []),
+      ...computedLines,
+    ].join('\n');
 
     return `## Lab ${labNum} — Environment Variables
 
