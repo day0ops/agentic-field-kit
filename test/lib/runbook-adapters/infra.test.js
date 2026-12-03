@@ -114,3 +114,17 @@ test('InfraAdapter.generateCleanupSections produces a terraform destroy step', (
   expect(sections[0]).toContain('### Lab 8.4 — Destroy Infrastructure');
   expect(sections[0]).toContain('terraform -chdir=environments/eks destroy');
 });
+
+test('InfraAdapter.generateProvisioning extracts the infra outputs later labs reference', () => {
+  const adapter = new InfraAdapter();
+  const withRefs = {
+    ...mockSelection,
+    usecases: [{ spec: { networkId: '{{infra.clusters.east.network.vpcId}}' } }],
+  };
+  const md = adapter.generateProvisioning(3, withRefs);
+  expect(md).toContain('### Extract Infra Outputs');
+  expect(md).toContain(
+    `export EAST_VPC_ID="$(terraform -chdir=environments/eks output -json eks_vpc_ids | jq -r '.[0]')"`
+  );
+  expect(adapter.generateProvisioning(3, mockSelection)).not.toContain('Extract Infra Outputs');
+});

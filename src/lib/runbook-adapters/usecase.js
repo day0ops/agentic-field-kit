@@ -24,7 +24,7 @@ export class UseCaseAdapter {
     const byName = new Map();
     for (const usecase of selection.usecases || []) {
       for (const feature of usecase.spec?.features || []) {
-        const config = resolveRunbookTemplatesLiteral(feature.config || {}, { env: options.env });
+        const config = resolveRunbookTemplates(feature.config || {}, { env: options.env });
         for (const v of FeatureManager.envVars(feature.name, config)) {
           // Required wins when any usecase requires the var.
           if (!byName.has(v.name) || (v.required && !byName.get(v.name).required)) {

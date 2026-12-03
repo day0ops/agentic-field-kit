@@ -19,6 +19,87 @@ const ENV_VAR_PATHS = {
   'dns.childZone': 'DNS_CHILD_ZONE_NAME',
 };
 
+// infra.clusters.<name>.<path> template -> the terraform output (a per-cluster list) it comes
+// from and the shell variable the runbook uses for it. Mirrors TerraformCloudRunner.extract*Info().
+const INFRA_FIELDS = {
+  'network.vpcId': { varSuffix: 'VPC_ID', output: 'vpc_ids', jq: i => `.[${i}]` },
+  'network.privateSubnetIds': {
+    varSuffix: 'PRIVATE_SUBNET_ID',
+    output: 'private_subnet_ids',
+    jq: i => `.[${i}][0]`,
+    asList: true,
+  },
+  'network.workerSgId': {
+    varSuffix: 'WORKER_SG_ID',
+    output: 'worker_security_group_ids',
+    jq: i => `.[${i}]`,
+  },
+  'network.natGatewayIp': {
+    varSuffix: 'NAT_GATEWAY_IP',
+    output: 'nat_gateway_public_ips',
+    jq: i => `.[${i}]`,
+  },
+  'storage.bucket': {
+    varSuffix: 'STORAGE_BUCKET',
+    output: 'workload_storage_bucket',
+    jq: i => `.[${i}]`,
+  },
+  'storage.identityAnnotationKey': {
+    varSuffix: 'STORAGE_IDENTITY_ANNOTATION_KEY',
+    output: 'workload_storage_identity_annotation_key',
+    jq: i => `.[${i}]`,
+  },
+  'storage.identityAnnotationValue': {
+    varSuffix: 'STORAGE_IDENTITY_ANNOTATION_VALUE',
+    output: 'workload_storage_identity_annotation_value',
+    jq: i => `.[${i}]`,
+  },
+};
+
+const INFRA_TOKEN =
+  /\{\{\s*infra\.clusters\.([\w-]+)\.((?:network|storage)\.\w+)(?:\[\d+\])?\s*\}\}/g;
+
+const _infraVarName = (cluster, field) =>
+  `${cluster.toUpperCase().replace(/-/g, '_')}_${INFRA_FIELDS[field].varSuffix}`;
+
+// Infra state only exists after provisioning, so the runbook references shell variables that
+// the provisioning lab fills from terraform outputs instead.
+function _infraPlaceholders() {
+  const clusters = new Proxy(
+    {},
+    {
+      get(_, cluster) {
+        if (typeof cluster !== 'string') return undefined;
+        const tree = {};
+        for (const [field, { asList }] of Object.entries(INFRA_FIELDS)) {
+          const [section, key] = field.split('.');
+          tree[section] ??= {};
+          const ref = `$${_infraVarName(cluster, field)}`;
+          tree[section][key] = asList ? [ref] : ref;
+        }
+        return tree;
+      },
+    }
+  );
+  return { clusters };
+}
+
+/**
+ * The infra-output shell variables a selection's profile and usecases reference via
+ * {{infra.clusters.<name>.*}} templates, with the terraform output each is read from.
+ * @param {object} selection - runbook selection (profile, usecases)
+ * @returns {Array<{name: string, cluster: string, output: string, jq: function(number): string}>}
+ */
+export function referencedInfraOutputs(selection) {
+  const haystack = JSON.stringify([selection.profile?.spec, ...(selection.usecases || [])]);
+  const found = new Map();
+  for (const [, cluster, field] of haystack.matchAll(INFRA_TOKEN)) {
+    const name = _infraVarName(cluster, field);
+    if (!found.has(name)) found.set(name, { name, cluster, ...INFRA_FIELDS[field] });
+  }
+  return [...found.values()];
+}
+
 /**
  * Resolve every {{env.*}} / {{cluster.name}} template in a profile/usecase config
  * fragment, the same way the real installer does via TemplateResolver — except paths
@@ -29,6 +110,7 @@ export function resolveRunbookTemplates(obj, { env, clusterName } = {}) {
   if (!obj) return obj;
   const context = TemplateResolver.buildContext({ name: clusterName || '' }, env);
   context.env = _applyVarOverrides(context.env);
+  context.infra = _infraPlaceholders();
   return TemplateResolver.resolveValues(obj, context);
 }
 

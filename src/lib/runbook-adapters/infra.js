@@ -1,4 +1,5 @@
 // src/lib/runbook-adapters/infra.js
+import { referencedInfraOutputs } from './template-vars.js';
 
 export class InfraAdapter {
   envVars(selection) {
@@ -229,6 +230,26 @@ Expected: ${clusters.length} context${clusters.length !== 1 ? 's' : ''} listed (
 
 \`\`\`bash
 ${contextExports}
+\`\`\`${this._infraOutputsSection(selection, envDir, clusters)}`;
+  }
+
+  // Values that later labs take from infra state (VPC, NAT IP, storage bucket, ...).
+  _infraOutputsSection(selection, envDir, clusters) {
+    const outputs = referencedInfraOutputs(selection);
+    if (outputs.length === 0) return '';
+    const prefix = (selection.infraProfile.spec.provider || 'eks').replace(/-/g, '_');
+    const exports = outputs.map(o => {
+      const index = clusters.findIndex(c => c.name === o.cluster);
+      return `export ${o.name}="$(terraform -chdir=${envDir} output -json ${prefix}_${o.output} | jq -r '${o.jq(index)}')"`;
+    });
+    return `
+
+### Extract Infra Outputs
+
+Later labs reference these values from the provisioned infrastructure. If you did not provision with terraform, set them to the matching values of your own clusters.
+
+\`\`\`bash
+${exports.join('\n')}
 \`\`\``;
   }
 
