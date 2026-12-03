@@ -10,15 +10,21 @@ import stringWidth from 'string-width';
  */
 
 export class Logger {
+  // Set while a feature runs in capture mode, so its progress output stays off the console.
+  static muted = false;
+
   static info(message) {
+    if (Logger.muted) return;
     console.log(chalk.blue(logSymbols.info), message);
   }
 
   static success(message) {
+    if (Logger.muted) return;
     console.log(chalk.green(logSymbols.success), message);
   }
 
   static warn(message) {
+    if (Logger.muted) return;
     console.log(chalk.yellow(logSymbols.warning), message);
   }
 
@@ -444,7 +450,34 @@ function enrichError(error) {
 }
 
 export class CommandRunner {
+  // Set while record() runs: commands are handed to this callback instead of executed.
+  static _recorder = null;
+
+  /**
+   * Run fn with every command routed to onCommand(shellString) instead of being executed.
+   * Each recorded command resolves with empty output.
+   */
+  static async record(onCommand, fn) {
+    const previous = this._recorder;
+    this._recorder = onCommand;
+    try {
+      return await fn();
+    } finally {
+      this._recorder = previous;
+    }
+  }
+
+  static get recording() {
+    return this._recorder !== null;
+  }
+
   static async run(command, args = [], options = {}) {
+    if (this._recorder) {
+      const shellString =
+        command === 'bash' && args[0] === '-c' ? args[1] : [command, ...args].join(' ');
+      this._recorder(shellString);
+      return { stdout: '', stderr: '', exitCode: 0 };
+    }
     const { verbose = false, cwd = process.cwd() } = options;
 
     if (verbose) {
