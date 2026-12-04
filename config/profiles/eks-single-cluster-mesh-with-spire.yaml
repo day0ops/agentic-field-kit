@@ -11,7 +11,7 @@ spec:
   gatewayApiVersion: v1.6.3
 
   mesh:
-    istioVersion: 1.30.3
+    istioVersion: 1.30.5
     profile: ambient
 
     image:
