@@ -39,7 +39,7 @@ bun run src/cli.js check-deps
 
 ```bash
 export ENTERPRISE_ISTIO_LICENSE=<key>    # Required for install
-export ISTIO_VERSION=1.28.5-solo       # Optional, set in profile
+export ISTIO_VERSION=1.30.5-solo       # Optional, set in profile
 
 # keycloak addon (no defaults - deploy fails cleanly if unset)
 export KEYCLOAK_ADMIN_USERNAME=<user>        # Keycloak master realm bootstrap admin username

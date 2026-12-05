@@ -16,7 +16,7 @@ spec:
   addons:
     - name: aws-load-balancer-controller
       description: AWS Load Balancer Controller (IRSA-backed NLB/ALB provisioning)
-      version: 3.5.0
+      version: 3.7.1
       config:
         clusterName: '{{infra.clusters.demo.cluster}}'
         serviceAccountRoleArn: '{{infra.clusters.demo.iam.albControllerRoleArn}}'

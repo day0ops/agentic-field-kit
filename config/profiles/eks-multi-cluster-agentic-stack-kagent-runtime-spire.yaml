@@ -14,7 +14,7 @@ spec:
   gatewayApiVersion: v1.6.3
 
   mesh:
-    istioVersion: 1.30.3
+    istioVersion: 1.30.5
     profile: ambient
     peering: helm
 
@@ -151,7 +151,7 @@ spec:
         addons:
           - name: aws-load-balancer-controller
             description: AWS Load Balancer Controller (IRSA-backed NLB/ALB provisioning)
-            version: 3.5.0
+            version: 3.7.1
             config:
               clusterName: '{{infra.clusters.east.cluster}}'
               serviceAccountRoleArn: '{{infra.clusters.east.iam.albControllerRoleArn}}'
@@ -172,7 +172,7 @@ spec:
             phase: post
             namespace: keycloak
             keycloakImage: '{{env.keycloak.image}}'
-            postgresVersion: 18.2-alpine
+            postgresVersion: 18.7-alpine
             config:
               postgres:
                 persistentVolume:
@@ -847,7 +847,7 @@ spec:
       # install in this list's order with no dependency-aware reordering.
       - name: cilium
         description: eBPF-based CNI in chaining mode for network policy and observability
-        version: 1.19.4
+        version: 1.20.2
         config:
           mode: chaining
           chainingTarget: aws-cni
