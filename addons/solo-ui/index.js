@@ -16,7 +16,7 @@ const CONFIG_DIR = join(__dirname, 'config');
 
 // Solo Enterprise Management (Solo UI) Helm chart defaults
 // Ref: https://preview-solo-docs--pr2480-kkb-test-product-clbqpwm2.web.app/gloo-mesh/main/setup/setup/
-const DEFAULT_SOLO_UI_MANAGEMENT_CHART_VERSION = '0.4.1';
+const DEFAULT_SOLO_UI_MANAGEMENT_CHART_VERSION = '0.5.18';
 const DEFAULT_SOLO_UI_MANAGEMENT_CHART_OCI =
   'oci://us-docker.pkg.dev/solo-public/solo-enterprise-helm/charts/management';
 const DEFAULT_SOLO_UI_MANAGEMENT_CRDS_CHART_OCI =
@@ -49,7 +49,7 @@ const PRODUCT_PATH_PREFIXES = { kagent: 'ke', agentgateway: 'age', mesh: 'ie' };
  *   mode: string,                    // 'management' (default) | 'relay'
  *   clusterName: string,             // Required: cluster name (passed to both charts)
  *   namespace: string,               // Default: 'solo-enterprise'
- *   managementChartVersion: string,  // Default: '0.4.1'
+ *   managementChartVersion: string,  // Default: '0.5.18'
  *   managementChartOci: string,      // Default: OCI chart URL
  *   serviceType: string,             // Optional: e.g. 'LoadBalancer'; omit for port-forward
  *   nodeSelector: object,            // Default: {}
