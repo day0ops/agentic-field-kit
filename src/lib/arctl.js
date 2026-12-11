@@ -51,7 +51,7 @@ export class ArctlHelper {
    * @param {{ version?: string }} [options]  version defaults to '' (latest)
    * @returns {Promise<string>} resolved binary path
    */
-  static async resolve({ version = 'v2026.5.4' } = {}) {
+  static async resolve({ version = 'v2026.11.0' } = {}) {
     // Runbook capture records the commands arctl would run; there is no binary to locate.
     if (CommandRunner.recording) return 'arctl';
 

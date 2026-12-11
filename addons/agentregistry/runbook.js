@@ -4,7 +4,7 @@ import { resolveRunbookTemplates } from '../../src/lib/runbook-adapters/template
 // tpl: return v if it's a real value (not an unresolved {{...}} template), otherwise fb
 const tpl = (v, fb) => (v && !/\{\{/.test(v) ? v : fb);
 
-const ENTERPRISE_VERSION = '2026.5.4-f1b02f7';
+const ENTERPRISE_VERSION = '2026.11.0';
 const ENTERPRISE_REGISTRY =
   'oci://us-docker.pkg.dev/developers-369321/agentregistry-enterprise-public-nonprod/helm';
 const DEFAULT_CHART_OCI = `${ENTERPRISE_REGISTRY}/agentregistry-enterprise`;

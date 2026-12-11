@@ -15,7 +15,7 @@ import { ArctlHelper } from '../../src/lib/arctl.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_DIR = path.join(__dirname, 'config');
 
-const ENTERPRISE_VERSION = '2026.5.4';
+const ENTERPRISE_VERSION = '2026.11.0';
 const ENTERPRISE_REGISTRY = 'oci://us-docker.pkg.dev/solo-public/agentregistry-enterprise/helm';
 const CHART_NAME = 'agentregistry-enterprise';
 const HELM_RELEASE = 'agentregistry';
