@@ -211,6 +211,23 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
   // 's3' both for that case and for a real external S3 bucket (EKS's
   // eks.amazonaws.com/role-arn), so it can't drive this decision on its own.
   const substrateBundled = !substrateIdentityAnnotation.key;
+  // On-behalf-of token exchange -- mirrors addons/kagent/index.js's constructor/
+  // _buildAtenetEgressValues/_appendOnBehalfOfArgs.
+  const oboCfg = substrateCfg.onBehalfOf || null;
+  const obo = oboCfg && {
+    tokenExchangeName: oboCfg.tokenExchangeName,
+    stsHost: oboCfg.stsHost,
+    stsPort: oboCfg.stsPort || 7777,
+    callerTokenProviderAddress:
+      oboCfg.callerTokenProviderAddress || 'kagent-credential-provider.$KAGENT_NAMESPACE.svc:8086',
+    actorAudiences: oboCfg.actorAudiences || [
+      `http://${oboCfg.stsHost}:${oboCfg.stsPort || 7777}/oauth2/token`,
+    ],
+    actorTokenExpirationSeconds: oboCfg.actorTokenExpirationSeconds || 900,
+    // _stsControllerDeployment: <service>.<namespace>.svc[.cluster.local]
+    stsDeployment: oboCfg.stsHost.split('.')[0],
+    stsNamespace: oboCfg.stsHost.split('.')[1],
+  };
 
   const crdsOci = enterprise ? ENT_CRDS_OCI : OSS_CRDS_OCI;
   const controllerOci = enterprise ? ENT_CONTROLLER_OCI : OSS_CONTROLLER_OCI;
@@ -324,6 +341,13 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
         `  --set-string agentevals.judge.namespace="${evaluationsJudge.namespace}"`
       );
     }
+  }
+
+  if (isAlphaChart && obo) {
+    controllerArgs.push(
+      `  --set enterprise.tokenPropagation.enabled=true`,
+      `  --set-string enterprise.onBehalfOf.tokenExchangeName="${obo.tokenExchangeName}"`
+    );
   }
 
   if (substrateEnabled) {
@@ -461,6 +485,25 @@ kubectl label namespace $KAGENT_NAMESPACE istio.io/dataplane-mode=ambient --over
       '  ingressAllowedSPIFFEIDs:',
       '    - spiffe://cluster.local/ns/$KAGENT_NAMESPACE/sa/kagent-controller',
     ];
+    if (obo) {
+      // enterprise.onBehalfOf.tokenExchangeName on the kagent release names this entry.
+      substrateValuesLines.push(
+        'atenetEgress:',
+        '  extraCredentialProviders:',
+        '    - name: caller-token.kagent.dev',
+        `      address: ${obo.callerTokenProviderAddress}`,
+        '      cacheTtl: 0s',
+        '  entTokenExchanges:',
+        `    - name: ${obo.tokenExchangeName}`,
+        '      tokenEndpoint:',
+        `        host: ${obo.stsHost}:${obo.stsPort}`,
+        '        path: /oauth2/token',
+        '      actorJwt:',
+        '        audiences:',
+        ...obo.actorAudiences.map(a => `          - ${a}`),
+        `        expirationSeconds: ${obo.actorTokenExpirationSeconds}`
+      );
+    }
     if (otlpEndpoint) {
       substrateValuesLines.push(
         'otel:',
@@ -836,7 +879,18 @@ for d in ate-api-server ate-controller atenet-router atenet-egress k8s-credentia
 done
 kubectl --context ${ctx} rollout status ds/atelet -n $SUBSTRATE_NAMESPACE --timeout=300s
 \`\`\`
+${
+  obo
+    ? `
+Restart the STS controller so it trusts the Substrate actor issuer. Its podcert ClusterTrustBundle only exists now, and Go reads \`SSL_CERT_DIR\` roots once per process:
 
+\`\`\`bash
+kubectl --context ${ctx} rollout restart deploy/${obo.stsDeployment} -n ${obo.stsNamespace}
+kubectl --context ${ctx} rollout status deploy/${obo.stsDeployment} -n ${obo.stsNamespace} --timeout=300s
+\`\`\`
+`
+    : ''
+}
 `;
   }
 

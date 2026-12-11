@@ -273,6 +273,20 @@ const RBAC_CATALOG_RESOURCES = [
  *                                 // per-Harness (substrate-agent feature's own
  *                                 // snapshots.bucket), never configured globally here.
  *     },
+ *     onBehalfOf: {                // Optional. On-behalf-of token exchange: adds
+ *                                  // atenetEgress.extraCredentialProviders/entTokenExchanges to
+ *                                  // the substrate release and, on the alpha chart, sets
+ *                                  // enterprise.tokenPropagation.enabled and
+ *                                  // enterprise.onBehalfOf.tokenExchangeName on the controller.
+ *       tokenExchangeName: string, // Required. entTokenExchanges entry name.
+ *       stsHost: string,           // Required. STS host (plain in-cluster http, no TLS).
+ *       stsPort: number,           // Default: 7777
+ *       callerTokenProviderAddress: string, // Default:
+ *                                  // 'kagent-credential-provider.<namespace>.svc:8086'
+ *       actorAudiences: string[],  // 1-16 entries. Default:
+ *                                  // ['http://<stsHost>:<stsPort>/oauth2/token']
+ *       actorTokenExpirationSeconds: number, // 300-3600. Default: 900
+ *     },
  *   },
  * }
  *
@@ -461,7 +475,25 @@ export class KagentFeature extends AddonFeature {
         backend:
           ANNOTATION_KEY_TO_STORAGE_BACKEND[substrateSnapshots.identityAnnotation?.key] || 's3',
       },
+      onBehalfOf: null,
     };
+    const onBehalfOf = substrate.onBehalfOf;
+    if (onBehalfOf) {
+      const stsPort = onBehalfOf.stsPort || 7777;
+      this.substrate.onBehalfOf = {
+        tokenExchangeName: onBehalfOf.tokenExchangeName,
+        stsHost: onBehalfOf.stsHost,
+        stsPort,
+        callerTokenProviderAddress:
+          onBehalfOf.callerTokenProviderAddress ||
+          `kagent-credential-provider.${this.namespace}.svc:8086`,
+        // atenet-egress requires 1-16 audiences; the OBO docs use the STS token endpoint URL.
+        actorAudiences: onBehalfOf.actorAudiences || [
+          `http://${onBehalfOf.stsHost}:${stsPort}/oauth2/token`,
+        ],
+        actorTokenExpirationSeconds: onBehalfOf.actorTokenExpirationSeconds || 900,
+      };
+    }
   }
 
   validate() {
@@ -484,6 +516,18 @@ export class KagentFeature extends AddonFeature {
         'substrate.snapshots.identityAnnotation.value is required when identityAnnotation.key is set'
       );
     }
+    if (this.substrate.onBehalfOf && !this.substrate.enabled) {
+      throw new Error('substrate.onBehalfOf requires substrate.enabled: true');
+    }
+    if (this.substrate.onBehalfOf && !this.substrate.onBehalfOf.tokenExchangeName) {
+      throw new Error(
+        'substrate.onBehalfOf.tokenExchangeName is required when substrate.onBehalfOf is set'
+      );
+    }
+    if (this.substrate.onBehalfOf && !this.substrate.onBehalfOf.stsHost) {
+      throw new Error('substrate.onBehalfOf.stsHost is required when substrate.onBehalfOf is set');
+    }
+    if (this.substrate.onBehalfOf) this._stsControllerDeployment();
     if (this.evaluations.enabled && !this.evaluations.judge.defaultModelConfig) {
       throw new Error(
         'evaluations.judge.defaultModelConfig is required when evaluations.enabled is true'
@@ -696,6 +740,7 @@ export class KagentFeature extends AddonFeature {
         rustfsCreds,
       });
       await this._waitForSubstrateReady();
+      await this._restartStsController();
     }
 
     // Alpha chart only: bundles its own ClickHouse (see CLICKHOUSE_CREDENTIALS_SECRET).
@@ -879,6 +924,7 @@ export class KagentFeature extends AddonFeature {
 
     this._appendUiHttpRouteArgs(controllerArgs);
     this._appendEvaluationsArgs(controllerArgs);
+    this._appendOnBehalfOfArgs(controllerArgs);
 
     await KubernetesHelper.helm(controllerArgs, { spinner: this.spinner });
     await KubernetesHelper.assertHelmDeployed(CONTROLLER_RELEASE, this.namespace, this.kubeContext);
@@ -1263,6 +1309,93 @@ export class KagentFeature extends AddonFeature {
   }
 
   /**
+   * Enable on-behalf-of token exchange on the controller. Alpha chart only.
+   * enterprise.onBehalfOf.tokenExchangeName must name an atenetEgress.entTokenExchanges entry
+   * on the substrate release (see _buildAtenetEgressValues).
+   *
+   * @param {string[]} args Helm args, mutated in place.
+   */
+  _appendOnBehalfOfArgs(args) {
+    if (!this.isAlphaChart || !this.substrate.onBehalfOf) return;
+
+    args.push(
+      '--set',
+      'enterprise.tokenPropagation.enabled=true',
+      '--set-string',
+      `enterprise.onBehalfOf.tokenExchangeName=${this.substrate.onBehalfOf.tokenExchangeName}`
+    );
+  }
+
+  /**
+   * atenet-egress values for on-behalf-of token exchange: the caller-token credential
+   * provider (kagent's credential provider service) and the STS token exchange that
+   * atenet-egress calls with the caller's token plus a minted actor JWT.
+   *
+   * @returns {{extraCredentialProviders: object[], entTokenExchanges: object[]} | null}
+   *   null when substrate.onBehalfOf is unset.
+   */
+  _buildAtenetEgressValues() {
+    const obo = this.substrate.onBehalfOf;
+    if (!obo) return null;
+
+    return {
+      extraCredentialProviders: [
+        {
+          name: 'caller-token.kagent.dev',
+          address: obo.callerTokenProviderAddress,
+          cacheTtl: '0s',
+        },
+      ],
+      entTokenExchanges: [
+        {
+          name: obo.tokenExchangeName,
+          tokenEndpoint: { host: `${obo.stsHost}:${obo.stsPort}`, path: '/oauth2/token' },
+          actorJwt: {
+            audiences: obo.actorAudiences,
+            expirationSeconds: obo.actorTokenExpirationSeconds,
+          },
+        },
+      ],
+    };
+  }
+
+  /**
+   * Deployment backing substrate.onBehalfOf.stsHost
+   * (`<service>.<namespace>.svc[.cluster.local]`); the deployment shares the service's name.
+   *
+   * @returns {{name: string, namespace: string}}
+   */
+  _stsControllerDeployment() {
+    const [name, namespace, svc] = this.substrate.onBehalfOf.stsHost.split('.');
+    if (!name || !namespace || svc !== 'svc') {
+      throw new Error(
+        `substrate.onBehalfOf.stsHost must be <service>.<namespace>.svc[.cluster.local], got '${this.substrate.onBehalfOf.stsHost}'`
+      );
+    }
+    return { name, namespace };
+  }
+
+  /**
+   * Restart the STS controller so it trusts Substrate's actor issuer: its podcert
+   * ClusterTrustBundle exists only now, and Go reads SSL_CERT_DIR roots once per process.
+   */
+  async _restartStsController() {
+    if (!this.substrate.onBehalfOf) return;
+
+    const { name, namespace } = this._stsControllerDeployment();
+    const ctxArgs = this.kubeContext ? [`--context=${this.kubeContext}`] : [];
+    this.log(`Restarting ${name} to trust the Agent Substrate actor issuer`);
+    await KubernetesHelper.kubectl(
+      [...ctxArgs, 'rollout', 'restart', `deploy/${name}`, '-n', namespace],
+      { spinner: this.spinner }
+    );
+    await KubernetesHelper.kubectl(
+      [...ctxArgs, 'rollout', 'status', `deploy/${name}`, '-n', namespace, '--timeout=300s'],
+      { spinner: this.spinner }
+    );
+  }
+
+  /**
    * Install the Agent Substrate CRDs chart -- must land before the main substrate release,
    * which includes CRs (e.g. the "gvisor-default" SandboxConfig) of kinds it defines.
    */
@@ -1414,6 +1547,8 @@ export class KagentFeature extends AddonFeature {
         ],
       },
     };
+    const atenetEgress = this._buildAtenetEgressValues();
+    if (atenetEgress) values.atenetEgress = atenetEgress;
     if (this.otlpEndpoint) {
       values.otel = { endpoint: this.otlpEndpoint, traces: { enabled: true } };
     }
