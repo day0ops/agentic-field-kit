@@ -15,7 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_DIR = path.join(__dirname, 'config');
 
 const OSS_VERSION = '0.7.7';
-const ENTERPRISE_VERSION = '2026.11.2';
+const ENTERPRISE_VERSION = '2026.12.0';
 
 const OSS_REGISTRY = 'oci://ghcr.io/kagent-dev/kagent/helm';
 const ENTERPRISE_REGISTRY = 'oci://us-docker.pkg.dev/solo-public/kagent-enterprise-helm/charts';
@@ -32,7 +32,7 @@ const CONTROLLER_RELEASE = 'kagent';
 // only the fallback default for callers that don't override substrate.version (see
 // kagent.version/substrate.version pairing in config/environments/*.yaml for the version
 // actually in use).
-const SUBSTRATE_VERSION = '1.1.0-alpha1-7354c972';
+const SUBSTRATE_VERSION = '1.1.0-alpha2-c5e788ef';
 const SUBSTRATE_REGISTRY = 'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm';
 // Preview gates ate-api-server/ate-controller/atelet/substrate-atelet all require explicitly
 // enabled -- must match across the substrate and substrate-atelet releases (the latter's own
@@ -83,7 +83,7 @@ const PODCERT_RELEASE = 'substrate-podcert';
 // anyway. Its own version string is the GitHub release tag (e.g. v1.0.0), which differs in
 // format from the Helm chart's own OCI version (SUBSTRATE_VERSION, e.g. 1.0.0-ff3be686)
 // even when they're the same release.
-const KUBECTL_ATE_VERSION = 'v1.1.0-alpha1';
+const KUBECTL_ATE_VERSION = 'v1.1.0-alpha2';
 
 // Maps the Workload Identity / IRSA annotation key the infra provisioner's own terraform
 // output supplies (see substrate.snapshots.identityAnnotation) to the atelet chart's
