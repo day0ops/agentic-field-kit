@@ -5,7 +5,7 @@ import { resolveRunbookTemplates } from '../../src/lib/runbook-adapters/template
 const tpl = (v, fb) => (v && !/\{\{/.test(v) ? v : fb);
 
 const OSS_VERSION = '0.7.7';
-const ENTERPRISE_VERSION = '2026.11.2';
+const ENTERPRISE_VERSION = '2026.12.0';
 const OSS_CRDS_OCI = 'oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds';
 const OSS_CONTROLLER_OCI = 'oci://ghcr.io/kagent-dev/kagent/helm/kagent';
 const ENT_CRDS_OCI =
@@ -14,7 +14,7 @@ const ENT_CONTROLLER_OCI =
   'oci://us-docker.pkg.dev/solo-public/kagent-enterprise-helm/charts/kagent-enterprise';
 
 // Agent Substrate defaults -- keep in sync with addons/kagent/index.js
-const SUBSTRATE_VERSION = '1.1.0-alpha1-7354c972';
+const SUBSTRATE_VERSION = '1.1.0-alpha2-c5e788ef';
 const SUBSTRATE_OCI = 'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm/substrate';
 const SUBSTRATE_CRDS_OCI =
   'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm/substrate-crds';
@@ -35,7 +35,7 @@ const SUBSTRATE_NAMESPACE = 'ate-system';
 const PODCERT_NAMESPACE = 'podcertificate-controller-system';
 // GitHub release tag format (v1.0.0), which differs from the Helm chart's own OCI
 // version string (SUBSTRATE_VERSION, e.g. 1.0.0-ff3be686) even for the same release.
-const KUBECTL_ATE_VERSION = 'v1.1.0-alpha1';
+const KUBECTL_ATE_VERSION = 'v1.1.0-alpha2';
 // Keep in sync with addons/kagent/index.js's SUBSTRATE_PREVIEW_GATES.
 const SUBSTRATE_PREVIEW_GATES = ['PerTemplateSnapshotLocation', 'GoldenEgressPolicy'];
 

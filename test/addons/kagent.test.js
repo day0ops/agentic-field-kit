@@ -36,7 +36,7 @@ test('KagentFeature constructor defaults (OSS)', () => {
 test('KagentFeature constructor defaults (enterprise)', () => {
   const f = new KagentFeature('kagent', { enterprise: true });
   expect(f.enterprise).toBe(true);
-  expect(f.version).toBe('2026.11.2');
+  expect(f.version).toBe('2026.12.0');
   expect(f.crdsOci).toContain('kagent-enterprise-crds');
   expect(f.controllerOci).toContain('kagent-enterprise');
 });
@@ -142,12 +142,12 @@ test('substrate config parses with defaults', () => {
     substrate: { enabled: true, workerPool: { workerImage: 'ghcr.io/x/ateom-gvisor:v0' } },
   });
   expect(f.substrate.enabled).toBe(true);
-  expect(f.substrate.version).toBe('1.1.0-alpha1-7354c972');
+  expect(f.substrate.version).toBe('1.1.0-alpha2-c5e788ef');
   expect(f.substrate.registry).toBe(
     'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm'
   );
   expect(f.substrate.namespace).toBe('ate-system');
-  expect(f.substrate.kubectlAteVersion).toBe('v1.1.0-alpha1');
+  expect(f.substrate.kubectlAteVersion).toBe('v1.1.0-alpha2');
   expect(f.substrate.workerPool.name).toBe('kagent-default');
   expect(f.substrate.workerPool.replicas).toBe(1);
   expect(f.substrate.workerPool.workerImage).toBe('ghcr.io/x/ateom-gvisor:v0');
@@ -213,7 +213,7 @@ test('substrate snapshots backend derives s3 for an IRSA annotation key', () => 
 test('substrate workerPool.workerImage defaults to the chart version, no config required', () => {
   const f = new KagentFeature('kagent', { enterprise: true, substrate: { enabled: true } });
   expect(f.substrate.workerPool.workerImage).toBe(
-    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:v1.1.0-alpha1-7354c972'
+    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:v1.1.0-alpha2-c5e788ef'
   );
 });
 
@@ -323,7 +323,7 @@ test('_kubectlAteDownloadUrl builds a URL for the current platform', () => {
   const f = new KagentFeature('kagent', { enterprise: true });
   const url = f._kubectlAteDownloadUrl();
   expect(url).toStartWith(
-    'https://github.com/kagent-dev/substrate/releases/download/v1.1.0-alpha1/kubectl-ate-'
+    'https://github.com/kagent-dev/substrate/releases/download/v1.1.0-alpha2/kubectl-ate-'
   );
   expect(url).toMatch(/kubectl-ate-(darwin|linux)-(amd64|arm64)$/);
 });

@@ -251,7 +251,7 @@ spec:
       # install in this list's order with no dependency-aware reordering.
       - name: cilium
         description: eBPF-based CNI in chaining mode for network policy and observability
-        version: 1.20.2
+        version: 1.20.5
         config:
           mode: chaining
           chainingTarget: aws-cni

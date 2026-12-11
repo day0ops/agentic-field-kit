@@ -113,7 +113,7 @@ spec:
     global:
       - name: cilium
         description: eBPF-based CNI in chaining mode for network policy and observability
-        version: 1.20.2
+        version: 1.20.5
         mode: chaining
         enableHealthProbePolicy: true
 
