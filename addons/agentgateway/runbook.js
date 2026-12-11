@@ -21,7 +21,7 @@ export function envVarsFor(addonCfg, _clusterName) {
 
 export function envExportsFor(addonCfg, _profile, env) {
   const cfg = addonCfg.config || {};
-  const version = resolveRunbookTemplates(addonCfg.version, { env }) || 'v2026.11.1';
+  const version = resolveRunbookTemplates(addonCfg.version, { env }) || 'v2026.12.1';
   const exports = [
     { name: 'AGENTGATEWAY_VERSION', value: version, comment: 'Agentgateway Enterprise version' },
     {
