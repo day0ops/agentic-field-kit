@@ -129,14 +129,15 @@ kubectl label namespace ${ns} istio.io/dataplane-mode=ambient --overwrite \\
   // additionally needs solo-ui's own realm alongside the customer realm -- solo-ui's
   // ui-backend forwards the browser's session JWT (a different realm) when proxying
   // /api/proxy/cluster/<cluster>/gg/* to this same /elicitations endpoint (confirmed
-  // live: an untrusted-realm JWT gets a clean 401 there).
+  // live: an untrusted-realm JWT gets a clean 401 there). For OBO, actorIssuer swaps the k8s
+  // actorValidators placeholder for a real remote validator.
   const tokenExchange = cfg.tokenExchange || null;
   const tokenExchangeArgs = tokenExchange
     ? (() => {
         const jwksPath = tokenExchange.jwksPath || '/protocol/openid-connect/certs';
-        const validatorFor = issuer => ({
+        const validatorFor = (issuer, path = jwksPath) => ({
           validatorType: 'remote',
-          remoteConfig: { url: `${issuer}${jwksPath}` },
+          remoteConfig: { url: `${issuer}${path}` },
           issuer,
         });
         // Embedded below in a single-quoted --set-json '...' helm arg -- resolve to real
@@ -148,17 +149,66 @@ kubectl label namespace ${ns} istio.io/dataplane-mode=ambient --overwrite \\
         const subjectValidators = JSON.stringify([validatorFor(jwtIssuer)]);
         const apiValidators = JSON.stringify([
           validatorFor(jwtIssuer),
-          ...additionalApiValidatorIssuers.map(validatorFor),
+          ...additionalApiValidatorIssuers.map(issuer => validatorFor(issuer)),
         ]);
-        const actorValidators = JSON.stringify([{ validatorType: 'k8s' }]);
+        const actorIssuer = tokenExchange.actorIssuer
+          ? resolveRunbookTemplatesLiteral(tokenExchange.actorIssuer, { env })
+          : null;
+        const actorJwksPath = tokenExchange.actorJwksPath || '/protocol/openid-connect/certs';
+        const actorValidators = JSON.stringify(
+          actorIssuer ? [validatorFor(actorIssuer, actorJwksPath)] : [{ validatorType: 'k8s' }]
+        );
+        const allowedSubjectClaims = tokenExchange.allowedSubjectClaims || [];
+        const allowedActorClaims = tokenExchange.allowedActorClaims || [];
         return [
           `  --set tokenExchange.enabled=true`,
           `  --set-string tokenExchange.issuer="${tokenExchange.issuer}"`,
           `  --set-json 'tokenExchange.subjectValidators=${subjectValidators}'`,
           `  --set-json 'tokenExchange.apiValidators=${apiValidators}'`,
           `  --set-json 'tokenExchange.actorValidators=${actorValidators}'`,
+          ...(allowedSubjectClaims.length > 0
+            ? [
+                `  --set-json 'tokenExchange.allowedSubjectClaims=${JSON.stringify(allowedSubjectClaims)}'`,
+              ]
+            : []),
+          ...(allowedActorClaims.length > 0
+            ? [
+                `  --set-json 'tokenExchange.allowedActorClaims=${JSON.stringify(allowedActorClaims)}'`,
+              ]
+            : []),
+          ...(tokenExchange.skipMayActClaimValidation === true
+            ? [`  --set tokenExchange.skipMayActClaimValidation=true`]
+            : []),
         ];
       })()
+    : [];
+
+  // OBO actor-issuer trust: mirrors buildActorTrustHelmArgs() in index.js exactly.
+  const actorTrustBundle = tokenExchange?.actorTrustBundle || null;
+  const actorTrustArgs = actorTrustBundle
+    ? [
+        `  --set-json 'controller.extraVolumes=${JSON.stringify([
+          {
+            name: 'ate-trust',
+            projected: {
+              sources: [
+                {
+                  clusterTrustBundle: {
+                    signerName: actorTrustBundle.signerName,
+                    labelSelector: { matchLabels: actorTrustBundle.matchLabels },
+                    path: 'trust-bundle.pem',
+                    optional: true,
+                  },
+                },
+              ],
+            },
+          },
+        ])}'`,
+        `  --set-json 'controller.extraVolumeMounts=${JSON.stringify([
+          { name: 'ate-trust', mountPath: '/etc/ate-trust', readOnly: true },
+        ])}'`,
+        `  --set-string controller.extraEnv.SSL_CERT_DIR=/etc/ate-trust`,
+      ]
     : [];
 
   // UI: mirrors buildUiHelmArgs() in index.js exactly.
@@ -208,6 +258,7 @@ kubectl label namespace ${ns} istio.io/dataplane-mode=ambient --overwrite \\
         ]
       : []),
     ...tokenExchangeArgs,
+    ...actorTrustArgs,
     ...uiArgs,
     `  --wait`,
     `  --kube-context ${ctx}`,
