@@ -688,7 +688,7 @@ fi
 create the cryptographic Secrets its pods need to become Ready; those come next.
 
 \`\`\`bash
-cat > substrate-values.yaml <<'EOF'
+cat > substrate-values.yaml <<EOF
 ${substrateValuesLines.join('\n')}
 EOF
 
@@ -709,7 +709,7 @@ substrate's first pass above (needs its "atelet" ServiceAccount name) and before
 identity annotation below:
 
 \`\`\`bash
-cat > substrate-atelet-values.yaml <<'EOF'
+cat > substrate-atelet-values.yaml <<EOF
 preview:
 ${SUBSTRATE_PREVIEW_GATES.map(gate => `  - ${gate}`).join('\n')}
 objectStore:
