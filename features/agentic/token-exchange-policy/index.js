@@ -89,7 +89,8 @@ import { CommandRunner } from '../../../src/lib/common.js';
  *                                      // *validation* JWKS comes from). Mutually exclusive with
  *                                      // jwksPath/keycloak-backendRef-based JWKS below; when set,
  *                                      // jwksPath is not required.
- *   keycloak: {                       // Required — Keycloak's Service coordinates
+ *   keycloak: {                       // Required unless skipExchange and jwksRemoteUrl are both
+ *                                     // set (then nothing targets Keycloak's Service)
  *     serviceName: string,            // Default: 'keycloak'
  *     namespace: string,              // Required
  *     port: number,                   // Default: 8080 (internal HTTP, matches this repo's
@@ -98,7 +99,7 @@ import { CommandRunner } from '../../../src/lib/common.js';
  *   },
  *   jwksPath: string,                 // Required unless jwksRemoteUrl is set — e.g.
  *                                      // /realms/<realm>/protocol/openid-connect/certs
- *   exchangePath: string,             // Required — e.g. /realms/<realm>/protocol/openid-connect/token
+ *   exchangePath: string,             // Required unless skipExchange - e.g. /realms/<realm>/protocol/openid-connect/token
  *   staticBackendNames: string[],     // Optional — alternative to mcpServerNames for callers that
  *                                      // aren't using AgentRegistry: exact EnterpriseAgentgatewayBackend
  *                                      // names to target directly, skipping discoverBackendName()'s
@@ -106,8 +107,8 @@ import { CommandRunner } from '../../../src/lib/common.js';
  *                                      // client Secret) are created in `namespace` (this policy's own
  *                                      // namespace), not backendDiscoveryNamespace — there's no
  *                                      // AgentRegistry-owned namespace to defer to.
- *   clientId: string,                 // Required — outbound OAuth client agentgateway authenticates as
- *   clientSecret: string,             // Required — plaintext value of the Keycloak client's
+ *   clientId: string,                 // Required unless skipExchange - outbound OAuth client agentgateway authenticates as
+ *   clientSecret: string,             // Required unless skipExchange - plaintext value of the Keycloak client's
  *                                     // secret; the feature creates the Kubernetes Secret
  *                                     // itself (same pattern as features/agentic/providers),
  *                                     // callers don't pre-create it out of band
@@ -130,6 +131,13 @@ import { CommandRunner } from '../../../src/lib/common.js';
  *                                      // Entra identity to already have a federated-identity link to a Keycloak
  *                                      // user (Keycloak will not JIT-create one for this grant) — see
  *                                      // docs/superpowers/specs/2026-09-08-cross-domain-mcp-identity-federation-design.md.
+ *   skipExchange: boolean,            // Default: false. When true, only the JWT policy (plus the
+ *                                      // Keycloak ReferenceGrant when its JWKS comes from
+ *                                      // Keycloak's Service) is applied; exchange-only resources
+ *                                      // are deleted. For tokens already OBO-exchanged upstream
+ *                                      // (kagent Substrate egress), which must not be re-exchanged
+ *                                      // at Keycloak since it rejects externally-issued subject
+ *                                      // tokens.
  * }
  */
 export class TokenExchangePolicyFeature extends Feature {
@@ -153,6 +161,7 @@ export class TokenExchangePolicyFeature extends Feature {
     this.extraJwtHTTPRoutes = config.extraJwtHTTPRoutes || [];
     this.jwtIssuer = config.jwtIssuer;
     this.jwtAudiences = config.jwtAudiences || [];
+    this.skipExchange = config.skipExchange === true;
     // Keycloak's own issuer, used only for the exchange leg's BackendTLSPolicy hostname
     // validation. Defaults to jwtIssuer for backward compatibility (same-realm exchange,
     // where the incoming JWT's issuer and Keycloak's issuer are the same thing) -- set
@@ -195,14 +204,26 @@ export class TokenExchangePolicyFeature extends Feature {
         'token-exchange-policy: mcpServerNames is required (non-empty) unless staticBackendNames is set'
       );
     if (!this.jwtIssuer) throw new Error('token-exchange-policy: jwtIssuer is required');
-    if (!this.keycloakNamespace)
+    if (this._usesKeycloakService() && !this.keycloakNamespace)
       throw new Error('token-exchange-policy: keycloak.namespace is required');
     if (!this.jwksPath && !this.jwksRemoteUrl)
       throw new Error('token-exchange-policy: jwksPath is required unless jwksRemoteUrl is set');
-    if (!this.exchangePath) throw new Error('token-exchange-policy: exchangePath is required');
-    if (!this.clientId) throw new Error('token-exchange-policy: clientId is required');
-    if (!this.clientSecret) throw new Error('token-exchange-policy: clientSecret is required');
+    if (!this.skipExchange) {
+      if (!this.exchangePath) throw new Error('token-exchange-policy: exchangePath is required');
+      if (!this.clientId) throw new Error('token-exchange-policy: clientId is required');
+      if (!this.clientSecret) throw new Error('token-exchange-policy: clientSecret is required');
+    }
     return true;
+  }
+
+  /**
+   * Whether any resource this policy applies routes to Keycloak's Service: the JWKS
+   * backendRef (no jwksRemoteUrl) or the exchange leg.
+   *
+   * @returns {boolean}
+   */
+  _usesKeycloakService() {
+    return !this.jwksRemoteUrl || !this.skipExchange;
   }
 
   keycloakBackendRef() {
@@ -508,10 +529,22 @@ export class TokenExchangePolicyFeature extends Feature {
     const contextsToDeploy =
       this.clusterContexts?.length > 0 ? this.clusterContexts.map(c => c.context) : [null];
     for (const context of contextsToDeploy) {
-      await this.applyResource(this.buildClientSecret(this.backendDiscoveryNamespace), context);
-      await this.applyResource(this.buildReferenceGrant(), context);
-      await this.applyResource(this.buildBackendTlsPolicy(), context);
+      if (!this.skipExchange) {
+        await this.applyResource(this.buildClientSecret(this.backendDiscoveryNamespace), context);
+      }
+      if (this._usesKeycloakService()) {
+        await this.applyResource(this.buildReferenceGrant(), context);
+      }
+      if (!this.skipExchange) {
+        await this.applyResource(this.buildBackendTlsPolicy(), context);
+      }
       await this.applyResource(this.buildJwtPolicy(), context);
+
+      if (this.skipExchange) {
+        // Drops what an earlier exchanging deploy of this policy left behind.
+        await this._deleteExchangeResources(context);
+        continue;
+      }
 
       let backendNames;
       if (this.staticBackendNames) {
@@ -555,43 +588,57 @@ export class TokenExchangePolicyFeature extends Feature {
         this.namespace,
         context
       );
-      await this.deleteResource(
-        'enterpriseagentgatewaypolicy',
-        this.exchangePolicyName,
-        this.backendDiscoveryNamespace,
-        context
-      );
-      await this.deleteResource(
-        'enterpriseagentgatewaypolicy',
-        `${this.exchangePolicyName}-a2a`,
-        this.namespace,
-        context
-      );
-      await this.deleteResource(
-        'referencegrant',
-        `${this.policyName}-to-keycloak`,
-        this.keycloakNamespace,
-        context
-      );
-      await this.deleteResource(
-        'backendtlspolicy',
-        `${this.policyName}-keycloak-exchange-tls`,
-        this.keycloakNamespace,
-        context
-      );
-      await this.deleteResource(
-        'secret',
-        this.clientSecretName,
-        this.backendDiscoveryNamespace,
-        context
-      );
-      if (this.a2aAgentNames.length > 0 && this.namespace !== this.backendDiscoveryNamespace) {
-        await this.deleteResource('secret', this.clientSecretName, this.namespace, context);
+      await this._deleteExchangeResources(context);
+      if (this.keycloakNamespace) {
+        await this.deleteResource(
+          'referencegrant',
+          `${this.policyName}-to-keycloak`,
+          this.keycloakNamespace,
+          context
+        );
       }
     }
     this.log(
       `Token exchange policies '${this.policyName}'/'${this.exchangePolicyName}' removed`,
       'success'
     );
+  }
+
+  /**
+   * Delete the exchange-only resources deploy() creates unless skipExchange: exchange
+   * policies, client Secret(s), and the Keycloak BackendTLSPolicy.
+   *
+   * @param {string|null} context Kube context, or null for the current one.
+   */
+  async _deleteExchangeResources(context) {
+    if (this.keycloakNamespace) {
+      await this.deleteResource(
+        'backendtlspolicy',
+        `${this.policyName}-keycloak-exchange-tls`,
+        this.keycloakNamespace,
+        context
+      );
+    }
+    await this.deleteResource(
+      'enterpriseagentgatewaypolicy',
+      this.exchangePolicyName,
+      this.backendDiscoveryNamespace,
+      context
+    );
+    await this.deleteResource(
+      'enterpriseagentgatewaypolicy',
+      `${this.exchangePolicyName}-a2a`,
+      this.namespace,
+      context
+    );
+    await this.deleteResource(
+      'secret',
+      this.clientSecretName,
+      this.backendDiscoveryNamespace,
+      context
+    );
+    if (this.a2aAgentNames.length > 0 && this.namespace !== this.backendDiscoveryNamespace) {
+      await this.deleteResource('secret', this.clientSecretName, this.namespace, context);
+    }
   }
 }
