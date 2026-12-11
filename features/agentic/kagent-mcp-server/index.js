@@ -48,6 +48,10 @@ import { Feature } from '../../../src/lib/feature.js';
  *                              // meaningful when gatewayUrl is also set, since the plain
  *                              // ClusterIP Service has nothing to validate or exchange a
  *                              // forwarded token against.
+ *   onBehalfOf: boolean,       // Default: false -- emits an EnterpriseRemoteMCPServer
+ *                              // (kagent-enterprise.solo.io/v1alpha1) with spec.onBehalfOf: {}
+ *                              // instead of a RemoteMCPServer. Mutually exclusive with
+ *                              // tokenPassthrough (the CRD enforces AtMostOneOf).
  *   gatewayUrl: string,        // Optional -- overrides RemoteMCPServer.spec.url with an
  *                              // agentgateway-fronted hostname (e.g. a mcp-gateway-route
  *                              // feature step's route) instead of this server's own bare
@@ -68,12 +72,15 @@ export class KagentMcpServerFeature extends Feature {
     this.legacyNativeMcpServer = config.legacyNativeMcpServer === true;
     this.env = config.env || [];
     this.tokenPassthrough = config.tokenPassthrough === true;
+    this.onBehalfOf = config.onBehalfOf === true;
     this.gatewayUrl = config.gatewayUrl || null;
   }
 
   validate() {
     if (!this.serverName) throw new Error('kagent-mcp-server: serverName is required');
     if (!this.image) throw new Error('kagent-mcp-server: image is required');
+    if (this.onBehalfOf && this.tokenPassthrough)
+      throw new Error('kagent-mcp-server: onBehalfOf and tokenPassthrough are mutually exclusive');
     return true;
   }
 
@@ -161,8 +168,12 @@ export class KagentMcpServerFeature extends Feature {
 
   buildRemoteMcpServer() {
     return {
-      apiVersion: this.legacyNativeMcpServer ? 'kagent.dev/v1alpha3' : 'api.kagent.dev/v1alpha3',
-      kind: 'RemoteMCPServer',
+      apiVersion: this.onBehalfOf
+        ? 'kagent-enterprise.solo.io/v1alpha1'
+        : this.legacyNativeMcpServer
+          ? 'kagent.dev/v1alpha3'
+          : 'api.kagent.dev/v1alpha3',
+      kind: this.onBehalfOf ? 'EnterpriseRemoteMCPServer' : 'RemoteMCPServer',
       metadata: {
         name: this.serverName,
         namespace: this.namespace,
@@ -174,9 +185,22 @@ export class KagentMcpServerFeature extends Feature {
           this.gatewayUrl ||
           `http://${this.serverName}.${this.namespace}.svc.cluster.local:${this.port}${this.path}`,
         protocol: 'STREAMABLE_HTTP',
-        ...(this.tokenPassthrough && { tokenPassthrough: true }),
+        ...(this.onBehalfOf
+          ? { onBehalfOf: {} }
+          : this.tokenPassthrough && { tokenPassthrough: true }),
       },
     };
+  }
+
+  // Fully-qualified: AgentRegistry has its own unrelated ar.dev/v1alpha1 MCPServer
+  // kind, so a bare 'mcpserver'/'remotemcpserver' is ambiguous on any cluster
+  // running both -- kubectl could resolve to the wrong one and silently no-op
+  // (caught by --ignore-not-found), orphaning the kagent-native resource.
+  _remoteMcpServerResourceKind() {
+    if (this.onBehalfOf) return 'enterpriseremotemcpservers.kagent-enterprise.solo.io';
+    return this.legacyNativeMcpServer
+      ? 'remotemcpservers.kagent.dev'
+      : 'remotemcpservers.api.kagent.dev';
   }
 
   async deploy() {
@@ -189,9 +213,18 @@ export class KagentMcpServerFeature extends Feature {
         await this.applyResource(this.buildDeployment(), context);
         await this.applyResource(this.buildService(), context);
       }
-      await this.applyResource(this.buildRemoteMcpServer(), context);
+      const remoteMcpServer = this.buildRemoteMcpServer();
+      await this.applyResource(remoteMcpServer, context);
+      // Toggling onBehalfOf swaps the kind; drop the other one so the old server doesn't linger.
+      // Fails harmlessly (swallowed) on clusters without the enterprise CRD.
+      const staleKind = this.onBehalfOf
+        ? 'remotemcpservers.api.kagent.dev'
+        : !this.legacyNativeMcpServer && 'enterpriseremotemcpservers.kagent-enterprise.solo.io';
+      if (staleKind) {
+        await this.deleteResource(staleKind, this.serverName, this.namespace, context);
+      }
       this.log(
-        `MCP server '${this.serverName}' (${this.legacyNativeMcpServer ? 'native MCPServer' : 'Deployment + Service'}) + RemoteMCPServer applied in namespace '${this.namespace}'`,
+        `MCP server '${this.serverName}' (${this.legacyNativeMcpServer ? 'native MCPServer' : 'Deployment + Service'}) + ${remoteMcpServer.kind} applied in namespace '${this.namespace}'`,
         'success'
       );
     }
@@ -201,14 +234,8 @@ export class KagentMcpServerFeature extends Feature {
     const contextsToDeploy =
       this.clusterContexts?.length > 0 ? this.clusterContexts.map(c => c.context) : [null];
     for (const context of contextsToDeploy) {
-      // Fully-qualified: AgentRegistry has its own unrelated ar.dev/v1alpha1 MCPServer
-      // kind, so a bare 'mcpserver'/'remotemcpserver' is ambiguous on any cluster
-      // running both -- kubectl could resolve to the wrong one and silently no-op
-      // (caught by --ignore-not-found), orphaning the kagent-native resource.
       await this.deleteResource(
-        this.legacyNativeMcpServer
-          ? 'remotemcpservers.kagent.dev'
-          : 'remotemcpservers.api.kagent.dev',
+        this._remoteMcpServerResourceKind(),
         this.serverName,
         this.namespace,
         context
