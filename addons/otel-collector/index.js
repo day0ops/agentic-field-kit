@@ -5,7 +5,7 @@ import { join } from 'path';
 import { writeFileSync, unlinkSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 
-const DEFAULT_CHART_VERSION = '0.158.0';
+const DEFAULT_CHART_VERSION = '0.184.3';
 const OTEL_HELM_REPO = 'https://open-telemetry.github.io/opentelemetry-helm-charts';
 const RELEASE_NAME = 'otel-collector';
 const SERVICE_MONITOR_NAME = 'otel-collector-substrate-metrics';

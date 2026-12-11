@@ -1,6 +1,6 @@
 // addons/otel-collector/runbook.js
 
-const DEFAULT_CHART_VERSION = '0.158.0';
+const DEFAULT_CHART_VERSION = '0.184.3';
 // Keep in sync with addons/kagent/index.js's CLICKHOUSE_CREDENTIALS_SECRET -- this addon
 // reads the same Secret the kagent addon generates, rather than assuming chart defaults.
 const CLICKHOUSE_CREDENTIALS_SECRET = 'kagent-clickhouse-credentials';

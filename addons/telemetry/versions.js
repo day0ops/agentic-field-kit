@@ -2,11 +2,11 @@
 // Ref: https://docs.solo.io/gloo-mesh/main/setup/observability/prometheus/
 // Ref: https://docs.solo.io/gloo-mesh/main/setup/observability/grafana/
 export const DEFAULT_CHART_VERSIONS = {
-  'kube-prom-stack': '86.1.0',
-  loki: '7.0.0',
+  'kube-prom-stack': '96.0.0',
+  loki: '7.7.0',
   tempo: '1.61.3',
-  alloy: '1.8.2',
-  otel: '0.158.0',
+  alloy: '1.16.1',
+  otel: '0.184.3',
 };
 
 /**
