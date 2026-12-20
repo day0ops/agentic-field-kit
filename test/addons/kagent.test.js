@@ -37,7 +37,7 @@ test('KagentFeature constructor defaults (OSS)', () => {
 test('KagentFeature constructor defaults (enterprise)', () => {
   const f = new KagentFeature('kagent', { enterprise: true });
   expect(f.enterprise).toBe(true);
-  expect(f.version).toBe('2026.12.0');
+  expect(f.version).toBe('2026.12.1');
   expect(f.crdsOci).toContain('kagent-enterprise-crds');
   expect(f.controllerOci).toContain('kagent-enterprise');
 });
@@ -143,12 +143,12 @@ test('substrate config parses with defaults', () => {
     substrate: { enabled: true, workerPool: { workerImage: 'ghcr.io/x/ateom-gvisor:v0' } },
   });
   expect(f.substrate.enabled).toBe(true);
-  expect(f.substrate.version).toBe('1.1.0-alpha2-c5e788ef');
+  expect(f.substrate.version).toBe('1.1.0-rc.4');
   expect(f.substrate.registry).toBe(
     'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm'
   );
   expect(f.substrate.namespace).toBe('ate-system');
-  expect(f.substrate.kubectlAteVersion).toBe('v1.1.0-alpha2');
+  expect(f.substrate.kubectlAteVersion).toBe('v1.1.0-rc.4');
   expect(f.substrate.workerPool.name).toBe('kagent-default');
   expect(f.substrate.workerPool.replicas).toBe(1);
   expect(f.substrate.workerPool.workerImage).toBe('ghcr.io/x/ateom-gvisor:v0');
@@ -214,7 +214,7 @@ test('substrate snapshots backend derives s3 for an IRSA annotation key', () => 
 test('substrate workerPool.workerImage defaults to the chart version, no config required', () => {
   const f = new KagentFeature('kagent', { enterprise: true, substrate: { enabled: true } });
   expect(f.substrate.workerPool.workerImage).toBe(
-    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:v1.1.0-alpha2-c5e788ef'
+    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:1.1.0-rc.4'
   );
 });
 
@@ -224,7 +224,7 @@ test('substrate workerPool.workerImage derives from an explicit substrate.versio
     substrate: { enabled: true, version: '0.2.0-beta8' },
   });
   expect(f.substrate.workerPool.workerImage).toBe(
-    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:v0.2.0-beta8'
+    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:0.2.0-beta8'
   );
 });
 
@@ -324,7 +324,7 @@ test('_kubectlAteDownloadUrl builds a URL for the current platform', () => {
   const f = new KagentFeature('kagent', { enterprise: true });
   const url = f._kubectlAteDownloadUrl();
   expect(url).toStartWith(
-    'https://github.com/kagent-dev/substrate/releases/download/v1.1.0-alpha2/kubectl-ate-'
+    'https://github.com/kagent-dev/substrate/releases/download/v1.1.0-rc.4/kubectl-ate-'
   );
   expect(url).toMatch(/kubectl-ate-(darwin|linux)-(amd64|arm64)$/);
 });
@@ -808,7 +808,7 @@ test('_appendOnBehalfOfArgs is a no-op when substrate.onBehalfOf is unset', () =
 test('_appendOnBehalfOfArgs sets tokenPropagation/onBehalfOf flags when configured on the alpha chart', () => {
   const f = new KagentFeature('kagent', {
     enterprise: true,
-    version: '2026.12.0',
+    version: '2026.12.1',
     substrate: {
       enabled: true,
       onBehalfOf: { tokenExchangeName: 'sts', stsHost: 'x', stsPort: 7777 },
