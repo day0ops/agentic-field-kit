@@ -29,7 +29,7 @@ spec:
 
   agentgateway:
     scheme: https
-    version: v2026.12.1
+    version: v2026.12.2
 
   kagent:
     scheme: https
