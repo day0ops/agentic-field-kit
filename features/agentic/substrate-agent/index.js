@@ -96,7 +96,9 @@ const DIGEST_PIN_PATTERN = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
  *     modelConfigRef: string, // Default: config.modelConfigRef
  *     tools: [
  *       { agent: string, description: string }, // delegate to another agent in this list (-> CRD's subAgent tool)
- *       { mcp: string, tools: string[] }, // bind a RemoteMCPServer named `mcp`; `tools` optionally limits exposed tools
+ *       { mcp: string, tools: string[], onBehalfOf: boolean }, // bind a RemoteMCPServer named `mcp`;
+ *                               // `tools` optionally limits exposed tools; `onBehalfOf: true` binds the
+ *                               // EnterpriseRemoteMCPServer kagent-mcp-server creates with the same flag
  *     ],
  *     skills: [{ name: string, oci: string }], // optional -- AgentTemplate.spec.skills; oci must be
  *                                                // digest-pinned (name@sha256:<64 hex>), same CRD-enforced
@@ -302,16 +304,18 @@ export class SubstrateAgentFeature extends Feature {
       }
       return {
         mcp: {
-          // Live-confirmed CEL validation on AgentTemplate.spec.tools[].mcp.server:
-          // kind must equal 'RemoteMCPServer' and apiGroup must be entirely absent
-          // (not even empty string) -- binding a kagent-native MCPServer object
-          // directly is rejected at admission. Point this at a RemoteMCPServer
-          // that fronts the actual MCP server (kagent-mcp-server creates one
-          // alongside its own Deployment/Service).
-          server: {
-            kind: 'RemoteMCPServer',
-            name: t.mcp,
-          },
+          // AgentTemplate CEL accepts only {kind: RemoteMCPServer, name} with no apiGroup, or
+          // {group: kagent-enterprise.solo.io, kind: EnterpriseRemoteMCPServer, name} for OBO.
+          server: t.onBehalfOf
+            ? {
+                group: 'kagent-enterprise.solo.io',
+                kind: 'EnterpriseRemoteMCPServer',
+                name: t.mcp,
+              }
+            : {
+                kind: 'RemoteMCPServer',
+                name: t.mcp,
+              },
           ...(t.tools ? { tools: t.tools } : {}),
         },
       };

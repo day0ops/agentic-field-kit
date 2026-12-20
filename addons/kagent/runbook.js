@@ -5,7 +5,7 @@ import { resolveRunbookTemplates } from '../../src/lib/runbook-adapters/template
 const tpl = (v, fb) => (v && !/\{\{/.test(v) ? v : fb);
 
 const OSS_VERSION = '0.7.7';
-const ENTERPRISE_VERSION = '2026.12.0';
+const ENTERPRISE_VERSION = '2026.12.1';
 const OSS_CRDS_OCI = 'oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds';
 const OSS_CONTROLLER_OCI = 'oci://ghcr.io/kagent-dev/kagent/helm/kagent';
 const ENT_CRDS_OCI =
@@ -14,7 +14,7 @@ const ENT_CONTROLLER_OCI =
   'oci://us-docker.pkg.dev/solo-public/kagent-enterprise-helm/charts/kagent-enterprise';
 
 // Agent Substrate defaults -- keep in sync with addons/kagent/index.js
-const SUBSTRATE_VERSION = '1.1.0-alpha2-c5e788ef';
+const SUBSTRATE_VERSION = '1.1.0-rc.4';
 const SUBSTRATE_OCI = 'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm/substrate';
 const SUBSTRATE_CRDS_OCI =
   'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm/substrate-crds';
@@ -35,7 +35,7 @@ const SUBSTRATE_NAMESPACE = 'ate-system';
 const PODCERT_NAMESPACE = 'podcertificate-controller-system';
 // GitHub release tag format (v1.0.0), which differs from the Helm chart's own OCI
 // version string (SUBSTRATE_VERSION, e.g. 1.0.0-ff3be686) even for the same release.
-const KUBECTL_ATE_VERSION = 'v1.1.0-alpha2';
+const KUBECTL_ATE_VERSION = 'v1.1.0-rc.4';
 // Keep in sync with addons/kagent/index.js's SUBSTRATE_PREVIEW_GATES.
 const SUBSTRATE_PREVIEW_GATES = ['PerTemplateSnapshotLocation', 'GoldenEgressPolicy'];
 
@@ -200,7 +200,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
     replicas: substrateWorkerPool.replicas || 1,
     workerImage:
       substrateWorkerPool.workerImage ||
-      `${SUBSTRATE_WORKER_IMAGE_REGISTRY}/ateworker-gvisor:v${substrateVersionForImage}`,
+      `${SUBSTRATE_WORKER_IMAGE_REGISTRY}/ateworker-gvisor:${substrateVersionForImage}`,
     sandboxClass: substrateWorkerPool.sandboxClass || 'gvisor',
   };
   const substrateNs = substrateCfg.namespace || SUBSTRATE_NAMESPACE;
@@ -211,6 +211,23 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
   // 's3' both for that case and for a real external S3 bucket (EKS's
   // eks.amazonaws.com/role-arn), so it can't drive this decision on its own.
   const substrateBundled = !substrateIdentityAnnotation.key;
+  // On-behalf-of token exchange -- mirrors addons/kagent/index.js's constructor/
+  // _buildAtenetEgressValues/_appendOnBehalfOfArgs.
+  const oboCfg = substrateCfg.onBehalfOf || null;
+  const obo = oboCfg && {
+    tokenExchangeName: oboCfg.tokenExchangeName,
+    stsHost: oboCfg.stsHost,
+    stsPort: oboCfg.stsPort || 7777,
+    callerTokenProviderAddress:
+      oboCfg.callerTokenProviderAddress || 'kagent-credential-provider.$KAGENT_NAMESPACE.svc:8086',
+    actorAudiences: oboCfg.actorAudiences || [
+      `http://${oboCfg.stsHost}:${oboCfg.stsPort || 7777}/oauth2/token`,
+    ],
+    actorTokenExpirationSeconds: oboCfg.actorTokenExpirationSeconds || 900,
+    // _stsControllerDeployment: <service>.<namespace>.svc[.cluster.local]
+    stsDeployment: oboCfg.stsHost.split('.')[0],
+    stsNamespace: oboCfg.stsHost.split('.')[1],
+  };
 
   const crdsOci = enterprise ? ENT_CRDS_OCI : OSS_CRDS_OCI;
   const controllerOci = enterprise ? ENT_CONTROLLER_OCI : OSS_CONTROLLER_OCI;
@@ -324,6 +341,13 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
         `  --set-string agentevals.judge.namespace="${evaluationsJudge.namespace}"`
       );
     }
+  }
+
+  if (isAlphaChart && obo) {
+    controllerArgs.push(
+      `  --set enterprise.tokenPropagation.enabled=true`,
+      `  --set-string enterprise.onBehalfOf.tokenExchangeName="${obo.tokenExchangeName}"`
+    );
   }
 
   if (substrateEnabled) {
@@ -461,6 +485,25 @@ kubectl label namespace $KAGENT_NAMESPACE istio.io/dataplane-mode=ambient --over
       '  ingressAllowedSPIFFEIDs:',
       '    - spiffe://cluster.local/ns/$KAGENT_NAMESPACE/sa/kagent-controller',
     ];
+    if (obo) {
+      // enterprise.onBehalfOf.tokenExchangeName on the kagent release names this entry.
+      substrateValuesLines.push(
+        'atenetEgress:',
+        '  extraCredentialProviders:',
+        '    - name: caller-token.kagent.dev',
+        `      address: ${obo.callerTokenProviderAddress}`,
+        '      cacheTtl: 0s',
+        '  entTokenExchanges:',
+        `    - name: ${obo.tokenExchangeName}`,
+        '      tokenEndpoint:',
+        `        host: ${obo.stsHost}:${obo.stsPort}`,
+        '        path: /oauth2/token',
+        '      actorJwt:',
+        '        audiences:',
+        ...obo.actorAudiences.map(a => `          - ${a}`),
+        `        expirationSeconds: ${obo.actorTokenExpirationSeconds}`
+      );
+    }
     if (otlpEndpoint) {
       substrateValuesLines.push(
         'otel:',
@@ -688,7 +731,7 @@ fi
 create the cryptographic Secrets its pods need to become Ready; those come next.
 
 \`\`\`bash
-cat > substrate-values.yaml <<'EOF'
+cat > substrate-values.yaml <<EOF
 ${substrateValuesLines.join('\n')}
 EOF
 
@@ -709,7 +752,7 @@ substrate's first pass above (needs its "atelet" ServiceAccount name) and before
 identity annotation below:
 
 \`\`\`bash
-cat > substrate-atelet-values.yaml <<'EOF'
+cat > substrate-atelet-values.yaml <<EOF
 preview:
 ${SUBSTRATE_PREVIEW_GATES.map(gate => `  - ${gate}`).join('\n')}
 objectStore:
@@ -836,7 +879,18 @@ for d in ate-api-server ate-controller atenet-router atenet-egress k8s-credentia
 done
 kubectl --context ${ctx} rollout status ds/atelet -n $SUBSTRATE_NAMESPACE --timeout=300s
 \`\`\`
+${
+  obo
+    ? `
+Restart the STS controller so it trusts the Substrate actor issuer. Its podcert ClusterTrustBundle only exists now, and Go reads \`SSL_CERT_DIR\` roots once per process:
 
+\`\`\`bash
+kubectl --context ${ctx} rollout restart deploy/${obo.stsDeployment} -n ${obo.stsNamespace}
+kubectl --context ${ctx} rollout status deploy/${obo.stsDeployment} -n ${obo.stsNamespace} --timeout=300s
+\`\`\`
+`
+    : ''
+}
 `;
   }
 

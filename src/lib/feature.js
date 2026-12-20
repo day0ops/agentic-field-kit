@@ -452,7 +452,16 @@ export class FeatureManager {
     return this.#capture(name, config, 'cleanup');
   }
 
-  static async #capture(name, config, method) {
+  // Captures swap process-wide state (recorder, Logger.muted, KUBECONFIG), so they must not overlap.
+  static #captureQueue = Promise.resolve();
+
+  static #capture(name, config, method) {
+    const run = this.#captureQueue.then(() => this.#captureExclusive(name, config, method));
+    this.#captureQueue = run.catch(() => {});
+    return run;
+  }
+
+  static async #captureExclusive(name, config, method) {
     const FeatureClass = this.get(name);
     if (!FeatureClass) {
       throw new Error(`Feature '${name}' is not registered`);

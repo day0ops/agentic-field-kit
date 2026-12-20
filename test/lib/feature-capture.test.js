@@ -55,6 +55,18 @@ test('capture turns arctl applies into manifest operations', async () => {
   expect(ops.some(op => op.kind === 'shell' && op.command.includes('arctl user login'))).toBe(true);
 });
 
+test('concurrent captures keep their operations apart and restore global state', async () => {
+  const kubeconfig = process.env.KUBECONFIG;
+  const [a, b] = await Promise.all([
+    FeatureManager.capture('namespace', { namespace: 'ns-a' }),
+    FeatureManager.capture('namespace', { namespace: 'ns-b' }),
+  ]);
+  expect(a.every(op => op.command.includes('ns-a'))).toBe(true);
+  expect(b.every(op => op.command.includes('ns-b'))).toBe(true);
+  expect(CommandRunner.recording).toBe(false);
+  expect(process.env.KUBECONFIG).toBe(kubeconfig);
+});
+
 test('capture rejects unregistered features', async () => {
   await expect(FeatureManager.capture('nope')).rejects.toThrow('not registered');
 });

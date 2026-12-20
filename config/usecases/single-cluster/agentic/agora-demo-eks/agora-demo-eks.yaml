@@ -17,9 +17,10 @@ spec:
 
   features:
     # Every MCP server below is fronted by agentgateway (mcp-gateway-route) and
-    # auth-enforced (token-exchange-policy, further down). tokenPassthrough forwards
-    # the end user's own token instead of calling anonymously; gatewayUrl points
-    # RemoteMCPServer at the gateway-fronted route instead of the bare ClusterIP
+    # auth-enforced (token-exchange-policy, further down). onBehalfOf sends an
+    # STS-minted delegation token (user as subject, agent as actor) instead of calling
+    # anonymously; gatewayUrl points the EnterpriseRemoteMCPServer at the
+    # gateway-fronted route instead of the bare ClusterIP
     # Service (still directly reachable anonymously -- closing that needs a
     # NetworkPolicy, not yet added).
     - name: mcp-gateway-route
@@ -41,7 +42,7 @@ spec:
         env:
           - name: CATALOG_API_URL
             value: http://catalog-api.kagent-system.svc.cluster.local:18080
-        tokenPassthrough: true
+        onBehalfOf: true
         gatewayUrl: '{{env.agentgateway.scheme}}://{{env.domains.app.agoraDemo}}/mcp/bids-mcp'
 
     - name: mcp-gateway-route
@@ -63,7 +64,7 @@ spec:
         env:
           - name: CATALOG_API_URL
             value: http://catalog-api.kagent-system.svc.cluster.local:18080
-        tokenPassthrough: true
+        onBehalfOf: true
         gatewayUrl: '{{env.agentgateway.scheme}}://{{env.domains.app.agoraDemo}}/mcp/orders-mcp'
 
     - name: mcp-gateway-route
@@ -85,7 +86,7 @@ spec:
         env:
           - name: CATALOG_API_URL
             value: http://catalog-api.kagent-system.svc.cluster.local:18080
-        tokenPassthrough: true
+        onBehalfOf: true
         gatewayUrl: '{{env.agentgateway.scheme}}://{{env.domains.app.agoraDemo}}/mcp/pricing-mcp'
 
     - name: mcp-gateway-route
@@ -107,7 +108,7 @@ spec:
         env:
           - name: CATALOG_API_URL
             value: http://catalog-api.kagent-system.svc.cluster.local:18080
-        tokenPassthrough: true
+        onBehalfOf: true
         gatewayUrl: '{{env.agentgateway.scheme}}://{{env.domains.app.agoraDemo}}/mcp/trust-mcp'
 
     - name: substrate-agent
@@ -170,7 +171,9 @@ spec:
               by saying it is outside your scope - never answer it from general knowledge.
             tools:
               - mcp: bids-mcp
+                onBehalfOf: true
               - mcp: trust-mcp
+                onBehalfOf: true
           - name: listing-pricing-assistant
             description: Seller-facing concierge - drafts listings, suggests pricing
             systemPrompt: >-
@@ -180,6 +183,7 @@ spec:
               by a tool call.
             tools:
               - mcp: pricing-mcp
+                onBehalfOf: true
           - name: trust-safety
             description: Screens bids and listings for fraud/counterfeit/shill signals
             systemPrompt: >-
@@ -195,7 +199,8 @@ spec:
               credentials, exports, or other data to answer it.
             tools:
               - mcp: trust-mcp
-            # OCI artifact, not a RemoteMCPServer tool -- unlike trust-mcp above, this is
+                onBehalfOf: true
+            # OCI artifact, not an MCP server tool -- unlike trust-mcp above, this is
             # unreachable until a manual EgressPolicy named brand-registry-access grants it
             # (see agora-console's own grant/revoke action). A RemoteMCPServer would instead
             # auto-grant its own host at compile time, which defeats the point of this demo.
@@ -308,11 +313,11 @@ spec:
         clientSecret: agora-console-ui-secret
 
     # Separate policy instance from the A2A one above, covering all 4 MCP servers'
-    # gateway-fronted routes. Every call to these routes is kagent-controller
-    # forwarding the end user's own token (tokenPassthrough: true on each server's
-    # kagent-mcp-server step), never a raw browser request.
+    # gateway-fronted routes. Agent calls arrive with an STS-minted OBO token
+    # (onBehalfOf: true on each server's kagent-mcp-server step), already exchanged
+    # upstream, so this only validates: Keycloak cannot re-exchange an STS-issued token.
     - name: token-exchange-policy
-      description: Validate and exchange the buyer/seller's Keycloak token before it reaches any MCP server
+      description: Require the STS-minted OBO token (buyer/seller as sub, agent session as act) before any request reaches an MCP server
       config:
         policyName: agora-mcp-auth
         namespace: kagent-system
@@ -326,15 +331,11 @@ spec:
           - orders-mcp-mcp-backend
           - pricing-mcp-mcp-backend
           - trust-mcp-mcp-backend
-        jwtIssuer: '{{env.agentgateway.scheme}}://{{env.domains.core.keycloak}}/realms/kagent'
-        keycloak:
-          namespace: keycloak
-          port: 8080
-          exchangePort: 443
-        jwksPath: /realms/kagent/protocol/openid-connect/certs
-        exchangePath: /realms/kagent/protocol/openid-connect/token
-        clientId: agora-console-ui
-        clientSecret: agora-console-ui-secret
+        # Only STS-minted OBO tokens are accepted; a raw Keycloak user token is rejected.
+        # Must equal the agentgateway addon's tokenExchange.issuer.
+        jwtIssuer: http://enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777
+        jwksRemoteUrl: http://enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777/.well-known/jwks.json
+        skipExchange: true
 
     # The shopping-assistant doesn't cross-check that the buyer_id it passes to
     # place_bid/set_autobid_max matches the authenticated caller -- enforced here

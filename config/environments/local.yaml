@@ -29,17 +29,17 @@ spec:
 
   agentgateway:
     scheme: https
-    version: v2026.12.1
+    version: v2026.12.2
 
   kagent:
     scheme: https
-    version: 2026.12.0
+    version: 2026.12.1
 
   # Agent Substrate chart version
   substrate:
-    version: 1.1.0-alpha2-c5e788ef
+    version: 1.1.0-rc.4
     registry: oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm
-    kubectlAteVersion: v1.1.0-alpha2
+    kubectlAteVersion: v1.1.0-rc.4
 
   addons:
     cert-manager:
@@ -62,7 +62,7 @@ spec:
     # Must track kagent.version's release line - a stale digest fails ActorTemplate's
     # /config materialization. As of 2026.12.0 this is Solo's own build (resolved from the
     # release's release-manifest.json asset, not GHCR's upstream OSS tags).
-    kagentHarness: us-docker.pkg.dev/solo-public/kagent-enterprise/golang-adk@sha256:d44d95bd09d47de903d0680b5e5f0c67def3f4d41717867dce1985da76f16d30
+    kagentHarness: us-docker.pkg.dev/solo-public/kagent-enterprise/golang-adk@sha256:a5150939dd916024ba3a8e31407e8e1edd3e5b5459ebeda28bd8537014c7d4a0
     agoraDemo:
       catalogApi: australia-southeast1-docker.pkg.dev/field-engineering-apac/kasunt/agora-catalog-api:v0.1.2
       console: australia-southeast1-docker.pkg.dev/field-engineering-apac/kasunt/agora-console:v0.1.2

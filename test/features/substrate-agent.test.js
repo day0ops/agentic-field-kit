@@ -169,6 +169,38 @@ describe('substrate-agent swarm', () => {
   });
 });
 
+describe('substrate-agent mcp onBehalfOf', () => {
+  const mcpServers = tools =>
+    new SubstrateAgentFeature('substrate-agent', {
+      name: 'obo-swarm',
+      namespace: 'kagent',
+      image: IMG,
+      agents: [{ name: 'buyer', tools }],
+    })
+      .buildAgentTemplates()[0]
+      .spec.tools.map(t => t.mcp);
+
+  it('targets EnterpriseRemoteMCPServer when onBehalfOf is set', () => {
+    const [mcp] = mcpServers([{ mcp: 'bids-mcp', onBehalfOf: true }]);
+    expect(mcp.server).toEqual({
+      group: 'kagent-enterprise.solo.io',
+      kind: 'EnterpriseRemoteMCPServer',
+      name: 'bids-mcp',
+    });
+  });
+  it('keeps the plain RemoteMCPServer ref without onBehalfOf', () => {
+    const [mcp] = mcpServers([{ mcp: 'bids-mcp' }]);
+    expect(mcp.server).toEqual({ kind: 'RemoteMCPServer', name: 'bids-mcp' });
+    expect('group' in mcp.server).toBe(false);
+    expect('apiGroup' in mcp.server).toBe(false);
+  });
+  it('still carries tool filtering with onBehalfOf', () => {
+    const [mcp] = mcpServers([{ mcp: 'bids-mcp', onBehalfOf: true, tools: ['x'] }]);
+    expect(mcp.tools).toEqual(['x']);
+    expect(mcp.server.kind).toBe('EnterpriseRemoteMCPServer');
+  });
+});
+
 describe('substrate-agent snapshots', () => {
   it('defaults to the bundled RustFS (s3) bucket', () => {
     const f = new SubstrateAgentFeature('substrate-agent', {

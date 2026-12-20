@@ -11,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_DIR = path.join(__dirname, 'config');
 
 const OSS_VERSION = 'v1.2.0';
-const ENTERPRISE_VERSION = 'v2026.12.1';
+const ENTERPRISE_VERSION = 'v2026.12.2';
 const DEFAULT_GATEWAY_API_VERSION = 'v1.6.0';
 const OSS_REGISTRY = 'oci://cr.agentgateway.dev/charts';
 const ENTERPRISE_REGISTRY = 'oci://us-docker.pkg.dev/solo-public/enterprise-agentgateway/charts';
@@ -70,7 +70,7 @@ export class AgentgatewayFeature extends AddonFeature {
           costManagement: config.ui.costManagement === true,
         }
       : null;
-    // Enables the controller's token-exchange/elicitation STS (chart default: disabled).
+    // Enables the controller's token-exchange/elicitation/OBO STS (chart default: disabled).
     // jwtIssuer must be a real per-environment URL, so it's templated addon config here
     // rather than a static values.yaml entry.
     this.tokenExchange = config.tokenExchange?.enabled
@@ -83,6 +83,18 @@ export class AgentgatewayFeature extends AddonFeature {
           // proxying /api/proxy/cluster/<cluster>/gg/* -- these issuers get their own
           // apiValidators entries alongside jwtIssuer's (see buildTokenExchangeHelmArgs).
           additionalApiValidatorIssuers: config.tokenExchange.additionalApiValidatorIssuers || [],
+          // Custom claims the STS copies from the subject/actor token into the minted token.
+          allowedSubjectClaims: config.tokenExchange.allowedSubjectClaims || [],
+          allowedActorClaims: config.tokenExchange.allowedActorClaims || [],
+          // OBO only: the actor token's issuer (e.g. Substrate's idp.ate-system.svc). Unset
+          // keeps the k8s actorValidators placeholder (see buildTokenExchangeHelmArgs).
+          actorIssuer: config.tokenExchange.actorIssuer || null,
+          actorJwksPath: config.tokenExchange.actorJwksPath || '/protocol/openid-connect/certs',
+          // Keycloak user tokens carry no may_act claim, so OBO needs this on.
+          skipMayActClaimValidation: config.tokenExchange.skipMayActClaimValidation === true,
+          // {signerName, matchLabels} of a ClusterTrustBundle the controller must trust to
+          // reach actorIssuer's JWKS (see buildActorTrustHelmArgs).
+          actorTrustBundle: config.tokenExchange.actorTrustBundle || null,
         }
       : null;
   }
@@ -178,7 +190,7 @@ export class AgentgatewayFeature extends AddonFeature {
       mainArgs.push('--set-string', `istio.network=${this.clusterName}`);
     }
     if (this.tokenExchange) {
-      mainArgs.push(...this.buildTokenExchangeHelmArgs());
+      mainArgs.push(...this.buildTokenExchangeHelmArgs(), ...this.buildActorTrustHelmArgs());
     }
     if (this.ui) {
       mainArgs.push(...this.buildUiHelmArgs());
@@ -326,12 +338,15 @@ export class AgentgatewayFeature extends AddonFeature {
 
   // Against a live v2026.8.2 controller, tokenExchange.enabled alone fails at startup with
   // "issuer is required" / "error creating actor validator: at least one validator is
-  // required" (undocumented in the chart). actorValidators is unused by this flow but still
-  // needs >=1 entry; a k8s validator satisfies it via the cluster API server, no external IdP.
+  // required" (undocumented in the chart). actorValidators needs >=1 entry: elicitation and
+  // kagent-OIDC never present an actor token, so a k8s validator (cluster API server, no
+  // external IdP) satisfies it. OBO does validate one, so actorIssuer swaps in a real remote
+  // validator. The chart forwards tokenExchange (minus validators) as JSON to the STS config,
+  // so allowed*Claims and skipMayActClaimValidation pass straight through.
   buildTokenExchangeHelmArgs() {
-    const validatorFor = issuer => ({
+    const validatorFor = (issuer, jwksPath = this.tokenExchange.jwksPath) => ({
       validatorType: 'remote',
-      remoteConfig: { url: `${issuer}${this.tokenExchange.jwksPath}` },
+      remoteConfig: { url: `${issuer}${jwksPath}` },
       issuer,
     });
     const subjectValidators = JSON.stringify([validatorFor(this.tokenExchange.jwtIssuer)]);
@@ -339,10 +354,14 @@ export class AgentgatewayFeature extends AddonFeature {
     // valid JWT from a realm not in this list gets a clean 401 from /elicitations.
     const apiValidators = JSON.stringify([
       validatorFor(this.tokenExchange.jwtIssuer),
-      ...this.tokenExchange.additionalApiValidatorIssuers.map(validatorFor),
+      ...this.tokenExchange.additionalApiValidatorIssuers.map(issuer => validatorFor(issuer)),
     ]);
-    const actorValidators = JSON.stringify([{ validatorType: 'k8s' }]);
-    return [
+    const actorValidators = JSON.stringify(
+      this.tokenExchange.actorIssuer
+        ? [validatorFor(this.tokenExchange.actorIssuer, this.tokenExchange.actorJwksPath)]
+        : [{ validatorType: 'k8s' }]
+    );
+    const args = [
       '--set',
       'tokenExchange.enabled=true',
       '--set-string',
@@ -353,6 +372,58 @@ export class AgentgatewayFeature extends AddonFeature {
       `tokenExchange.apiValidators=${apiValidators}`,
       '--set-json',
       `tokenExchange.actorValidators=${actorValidators}`,
+    ];
+    if (this.tokenExchange.allowedSubjectClaims.length > 0) {
+      args.push(
+        '--set-json',
+        `tokenExchange.allowedSubjectClaims=${JSON.stringify(this.tokenExchange.allowedSubjectClaims)}`
+      );
+    }
+    if (this.tokenExchange.allowedActorClaims.length > 0) {
+      args.push(
+        '--set-json',
+        `tokenExchange.allowedActorClaims=${JSON.stringify(this.tokenExchange.allowedActorClaims)}`
+      );
+    }
+    if (this.tokenExchange.skipMayActClaimValidation) {
+      args.push('--set', 'tokenExchange.skipMayActClaimValidation=true');
+    }
+    return args;
+  }
+
+  // The STS remote validator has no CA option, so a privately signed actorIssuer (Substrate's
+  // podcert signer) must be trusted via the controller's process trust store. SSL_CERT_DIR
+  // adds the projected bundle to Go's roots while the image's default CA file still loads.
+  // Optional: the signer's bundles appear only once the kagent addon installs Substrate's podcert
+  // controller, which then restarts this controller to load them.
+  buildActorTrustHelmArgs() {
+    const bundle = this.tokenExchange?.actorTrustBundle;
+    if (!bundle) return [];
+    const volumes = [
+      {
+        name: 'ate-trust',
+        projected: {
+          sources: [
+            {
+              clusterTrustBundle: {
+                signerName: bundle.signerName,
+                labelSelector: { matchLabels: bundle.matchLabels },
+                path: 'trust-bundle.pem',
+                optional: true,
+              },
+            },
+          ],
+        },
+      },
+    ];
+    const mounts = [{ name: 'ate-trust', mountPath: '/etc/ate-trust', readOnly: true }];
+    return [
+      '--set-json',
+      `controller.extraVolumes=${JSON.stringify(volumes)}`,
+      '--set-json',
+      `controller.extraVolumeMounts=${JSON.stringify(mounts)}`,
+      '--set-string',
+      'controller.extraEnv.SSL_CERT_DIR=/etc/ate-trust',
     ];
   }
 

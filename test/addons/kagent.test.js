@@ -1,5 +1,6 @@
 import { test, expect, beforeEach, afterEach } from 'bun:test';
 import { KagentFeature } from '../../addons/kagent/index.js';
+import { CommandRunner } from '../../src/lib/common.js';
 
 let savedLicense;
 let savedAgentgatewayLicense;
@@ -36,7 +37,7 @@ test('KagentFeature constructor defaults (OSS)', () => {
 test('KagentFeature constructor defaults (enterprise)', () => {
   const f = new KagentFeature('kagent', { enterprise: true });
   expect(f.enterprise).toBe(true);
-  expect(f.version).toBe('2026.12.0');
+  expect(f.version).toBe('2026.12.1');
   expect(f.crdsOci).toContain('kagent-enterprise-crds');
   expect(f.controllerOci).toContain('kagent-enterprise');
 });
@@ -142,12 +143,12 @@ test('substrate config parses with defaults', () => {
     substrate: { enabled: true, workerPool: { workerImage: 'ghcr.io/x/ateom-gvisor:v0' } },
   });
   expect(f.substrate.enabled).toBe(true);
-  expect(f.substrate.version).toBe('1.1.0-alpha2-c5e788ef');
+  expect(f.substrate.version).toBe('1.1.0-rc.4');
   expect(f.substrate.registry).toBe(
     'oci://us-docker.pkg.dev/solo-public/enterprise-substrate-helm'
   );
   expect(f.substrate.namespace).toBe('ate-system');
-  expect(f.substrate.kubectlAteVersion).toBe('v1.1.0-alpha2');
+  expect(f.substrate.kubectlAteVersion).toBe('v1.1.0-rc.4');
   expect(f.substrate.workerPool.name).toBe('kagent-default');
   expect(f.substrate.workerPool.replicas).toBe(1);
   expect(f.substrate.workerPool.workerImage).toBe('ghcr.io/x/ateom-gvisor:v0');
@@ -213,7 +214,7 @@ test('substrate snapshots backend derives s3 for an IRSA annotation key', () => 
 test('substrate workerPool.workerImage defaults to the chart version, no config required', () => {
   const f = new KagentFeature('kagent', { enterprise: true, substrate: { enabled: true } });
   expect(f.substrate.workerPool.workerImage).toBe(
-    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:v1.1.0-alpha2-c5e788ef'
+    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:1.1.0-rc.4'
   );
 });
 
@@ -223,7 +224,7 @@ test('substrate workerPool.workerImage derives from an explicit substrate.versio
     substrate: { enabled: true, version: '0.2.0-beta8' },
   });
   expect(f.substrate.workerPool.workerImage).toBe(
-    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:v0.2.0-beta8'
+    'us-docker.pkg.dev/solo-public/substrate-enterprise/ateworker-gvisor:0.2.0-beta8'
   );
 });
 
@@ -323,7 +324,7 @@ test('_kubectlAteDownloadUrl builds a URL for the current platform', () => {
   const f = new KagentFeature('kagent', { enterprise: true });
   const url = f._kubectlAteDownloadUrl();
   expect(url).toStartWith(
-    'https://github.com/kagent-dev/substrate/releases/download/v1.1.0-alpha2/kubectl-ate-'
+    'https://github.com/kagent-dev/substrate/releases/download/v1.1.0-rc.4/kubectl-ate-'
   );
   expect(url).toMatch(/kubectl-ate-(darwin|linux)-(amd64|arm64)$/);
 });
@@ -615,6 +616,208 @@ test('_appendEvaluationsArgs includes judge.namespace when set', () => {
   const args = [];
   f._appendEvaluationsArgs(args);
   expect(args).toContain('agentevals.judge.namespace=kagent-system');
+});
+
+// ── On-behalf-of (OBO) token exchange ────────────────────────────────────────
+
+test('_buildAtenetEgressValues returns null when substrate.onBehalfOf is unset', () => {
+  const f = new KagentFeature('kagent', { enterprise: true, substrate: { enabled: true } });
+  expect(f._buildAtenetEgressValues()).toBeNull();
+});
+
+test('_buildAtenetEgressValues builds extraCredentialProviders and entTokenExchanges when configured', () => {
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    namespace: 'kagent-system',
+    substrate: {
+      enabled: true,
+      onBehalfOf: {
+        tokenExchangeName: 'sts',
+        stsHost: 'enterprise-agentgateway.agentgateway-system.svc.cluster.local',
+        stsPort: 7777,
+        actorAudiences: [
+          'http://enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777/oauth2/token',
+        ],
+      },
+    },
+  });
+  const values = f._buildAtenetEgressValues();
+  expect(values.extraCredentialProviders).toEqual([
+    {
+      name: 'caller-token.kagent.dev',
+      address: 'kagent-credential-provider.kagent-system.svc:8086',
+      cacheTtl: '0s',
+    },
+  ]);
+  expect(values.entTokenExchanges).toEqual([
+    {
+      name: 'sts',
+      tokenEndpoint: {
+        host: 'enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777',
+        path: '/oauth2/token',
+      },
+      actorJwt: {
+        audiences: [
+          'http://enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777/oauth2/token',
+        ],
+        expirationSeconds: 900,
+      },
+    },
+  ]);
+});
+
+test('_buildAtenetEgressValues defaults stsPort and actorAudiences to the STS token endpoint', () => {
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    substrate: {
+      enabled: true,
+      onBehalfOf: {
+        tokenExchangeName: 'sts',
+        stsHost: 'enterprise-agentgateway.agentgateway-system.svc.cluster.local',
+      },
+    },
+  });
+  const [exchange] = f._buildAtenetEgressValues().entTokenExchanges;
+  expect(exchange.actorJwt.audiences).toEqual([
+    'http://enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777/oauth2/token',
+  ]);
+  expect(exchange.tokenEndpoint.host).toBe(
+    'enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777'
+  );
+});
+
+test('validate throws when substrate.onBehalfOf is set without tokenExchangeName', () => {
+  process.env.ENTERPRISE_KAGENT_LICENSE = 'test-license';
+  process.env.ENTERPRISE_AGENTGATEWAY_LICENSE = 'test-license';
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    substrate: { enabled: true, onBehalfOf: { stsHost: 'x' } },
+  });
+  expect(() => f.validate()).toThrow('substrate.onBehalfOf.tokenExchangeName');
+});
+
+test('validate throws when substrate.onBehalfOf is set without stsHost', () => {
+  process.env.ENTERPRISE_KAGENT_LICENSE = 'test-license';
+  process.env.ENTERPRISE_AGENTGATEWAY_LICENSE = 'test-license';
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    substrate: { enabled: true, onBehalfOf: { tokenExchangeName: 'sts' } },
+  });
+  expect(() => f.validate()).toThrow('substrate.onBehalfOf.stsHost');
+});
+
+test('validate passes with a complete substrate.onBehalfOf', () => {
+  process.env.ENTERPRISE_KAGENT_LICENSE = 'test-license';
+  process.env.ENTERPRISE_AGENTGATEWAY_LICENSE = 'test-license';
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    substrate: {
+      enabled: true,
+      onBehalfOf: {
+        tokenExchangeName: 'sts',
+        stsHost: 'enterprise-agentgateway.agentgateway-system.svc',
+      },
+    },
+  });
+  expect(f.validate()).toBe(true);
+});
+
+test('validate throws when substrate.onBehalfOf is set without substrate.enabled', () => {
+  process.env.ENTERPRISE_KAGENT_LICENSE = 'test-license';
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    substrate: {
+      onBehalfOf: {
+        tokenExchangeName: 'sts',
+        stsHost: 'enterprise-agentgateway.agentgateway-system.svc',
+      },
+    },
+  });
+  expect(() => f.validate()).toThrow('substrate.onBehalfOf requires substrate.enabled: true');
+});
+
+test('validate throws when substrate.onBehalfOf.stsHost is not a service DNS name', () => {
+  process.env.ENTERPRISE_KAGENT_LICENSE = 'test-license';
+  process.env.ENTERPRISE_AGENTGATEWAY_LICENSE = 'test-license';
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    substrate: {
+      enabled: true,
+      onBehalfOf: { tokenExchangeName: 'sts', stsHost: 'sts.example.com' },
+    },
+  });
+  expect(() => f.validate()).toThrow('substrate.onBehalfOf.stsHost must be');
+});
+
+test('_stsControllerDeployment derives the deployment from stsHost', () => {
+  for (const stsHost of [
+    'enterprise-agentgateway.agentgateway-system.svc',
+    'enterprise-agentgateway.agentgateway-system.svc.cluster.local',
+  ]) {
+    const f = new KagentFeature('kagent', {
+      enterprise: true,
+      substrate: { enabled: true, onBehalfOf: { tokenExchangeName: 'sts', stsHost } },
+    });
+    expect(f._stsControllerDeployment()).toEqual({
+      name: 'enterprise-agentgateway',
+      namespace: 'agentgateway-system',
+    });
+  }
+});
+
+test('_restartStsController restarts and waits on the STS deployment in kubeContext', async () => {
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    kubeContext: 'demo',
+    substrate: {
+      enabled: true,
+      onBehalfOf: {
+        tokenExchangeName: 'sts',
+        stsHost: 'enterprise-agentgateway.agentgateway-system.svc.cluster.local',
+      },
+    },
+  });
+  const commands = [];
+  await CommandRunner.record(
+    c => commands.push(c),
+    () => f._restartStsController()
+  );
+  expect(commands).toEqual([
+    'kubectl --context=demo rollout restart deploy/enterprise-agentgateway -n agentgateway-system',
+    'kubectl --context=demo rollout status deploy/enterprise-agentgateway -n agentgateway-system --timeout=300s',
+  ]);
+});
+
+test('_restartStsController is a no-op when substrate.onBehalfOf is unset', async () => {
+  const f = new KagentFeature('kagent', { enterprise: true, substrate: { enabled: true } });
+  const commands = [];
+  await CommandRunner.record(
+    c => commands.push(c),
+    () => f._restartStsController()
+  );
+  expect(commands).toEqual([]);
+});
+
+test('_appendOnBehalfOfArgs is a no-op when substrate.onBehalfOf is unset', () => {
+  const f = new KagentFeature('kagent', { enterprise: true, substrate: { enabled: true } });
+  const args = [];
+  f._appendOnBehalfOfArgs(args);
+  expect(args).toEqual([]);
+});
+
+test('_appendOnBehalfOfArgs sets tokenPropagation/onBehalfOf flags when configured on the alpha chart', () => {
+  const f = new KagentFeature('kagent', {
+    enterprise: true,
+    version: '2026.12.1',
+    substrate: {
+      enabled: true,
+      onBehalfOf: { tokenExchangeName: 'sts', stsHost: 'x', stsPort: 7777 },
+    },
+  });
+  const args = [];
+  f._appendOnBehalfOfArgs(args);
+  expect(args).toContain('enterprise.tokenPropagation.enabled=true');
+  expect(args).toContain('enterprise.onBehalfOf.tokenExchangeName=sts');
 });
 
 // ── Generated credentials (RustFS / ClickHouse) ──────────────────────────────

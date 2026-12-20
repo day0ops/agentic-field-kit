@@ -52,8 +52,21 @@ spec:
         enterprise: true
         tokenExchange:
           enabled: true
-          issuer: '{{env.keycloak.scheme}}://{{env.domains.core.keycloak}}/realms/kagent'
+          # The STS validates subject tokens whose iss equals its own issuer against its own
+          # JWKS, so it must not reuse the Keycloak realm URL.
+          issuer: http://enterprise-agentgateway.agentgateway-system.svc.cluster.local:7777
           jwtIssuer: '{{env.keycloak.scheme}}://{{env.domains.core.keycloak}}/realms/kagent'
+          # Carries fixture_id into the OBO token for agora's mcp-tool-policy jwt.fixture_id guardrail.
+          allowedSubjectClaims:
+            - fixture_id
+          actorIssuer: https://idp.ate-system.svc
+          actorJwksPath: /openid/v1/jwks
+          # STS-wide; required because Keycloak user tokens carry no may_act claim.
+          skipMayActClaimValidation: true
+          actorTrustBundle:
+            signerName: servicedns.podcert.ate.dev/identity
+            matchLabels:
+              podcert.ate.dev/canarying: live
 
     - name: keycloak
       description: Keycloak OIDC provider
@@ -248,6 +261,10 @@ spec:
           version: '{{env.substrate.version}}'
           registry: '{{env.substrate.registry}}'
           kubectlAteVersion: '{{env.substrate.kubectlAteVersion}}'
+          onBehalfOf:
+            tokenExchangeName: sts
+            stsHost: enterprise-agentgateway.agentgateway-system.svc.cluster.local
+            stsPort: 7777
           snapshots:
             identityAnnotation:
               key: '{{infra.clusters.demo.storage.identityAnnotationKey}}'
